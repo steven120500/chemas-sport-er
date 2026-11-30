@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { esComisionable } from "../utils/comisionable";
 import { useNavigate } from "react-router-dom";
 import { 
   FaChevronLeft, FaChevronRight, FaTrophy, FaCalendarAlt, FaSearch, 
@@ -534,7 +535,7 @@ export default function ComisionesPage({ isSuperUser = false, user = null }) {
       const detailsStr = String(log?.details || "").toLowerCase();
       const esVenta = actionStr.includes("vend") || (parsed.totalUnidades > 0 && !actionStr.includes("ajust") && !actionStr.includes("actualiz") && !detailsStr.includes("ajuste"));
       return { ...log, ...parsed, esVenta };
-    }).filter((v) => v.esVenta && v.totalUnidades > 0);
+    }).filter((v) => v.esVenta && v.totalUnidades > 0 && esComisionable(v)); // 🔑 llaveros no comisionan
 
     return procesadas.sort((a, b) => {
       const tA = a.date ? new Date(a.date).getTime() : 0;

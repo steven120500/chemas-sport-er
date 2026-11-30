@@ -3,7 +3,7 @@ import TiendaFactura from '../models/TiendaFactura.js';
 import Product from '../models/Product.js';
 import History from '../models/History.js';
 
-import { requireAuth, requireSuper } from '../middleware/auth.js';
+import { requireAuth, requireSuper, escapeRegex } from '../middleware/auth.js';
 import { emitProductUpdate } from '../utils/realtime.js';
 import { leerImpresiones, rebajarEnOpciones, rebajarEnHermanos, devolverImpresiones } from '../utils/dorsales.js';
 
@@ -334,6 +334,38 @@ router.get('/resumen', async (req, res) => {
   } catch (error) {
     console.error("❌ Error obteniendo resumen de tienda:", error);
     return res.status(500).json({ error: "Error obteniendo datos de la tienda." });
+  }
+});
+
+// 🔎 Buscador general: busca en TODAS las ventas de la tienda (no solo el día/mes que se está viendo)
+// GET /api/tienda/buscar?q=texto → cliente, cédula, teléfono, consecutivo, artículo, vendedor, método o fecha
+router.get('/buscar', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim().slice(0, 80);
+    if (q.length < 2) return res.status(200).json({ facturas: [], total: 0 });
+
+    // Cada palabra tiene que aparecer en algún campo (Y entre palabras, O entre campos)
+    const palabras = q.split(/\s+/).filter(Boolean).slice(0, 6);
+    const campos = [
+      'cliente.nombre', 'cliente.cedula', 'cliente.telefono', 'cliente.correo',
+      'consecutivoOficial', 'ventas.item', 'ventas.tallasTexto', 'vendedor', 'metodoPago', 'fechaYMD', 'fechaHora'
+    ];
+    const filtro = {
+      $and: palabras.map((p) => {
+        const rx = new RegExp(escapeRegex(p), 'i');
+        return { $or: campos.map((c) => ({ [c]: rx })) };
+      })
+    };
+
+    const LIMITE = 300;
+    const [facturas, total] = await Promise.all([
+      TiendaFactura.find(filtro).sort({ createdAt: -1 }).limit(LIMITE),
+      TiendaFactura.countDocuments(filtro)
+    ]);
+    return res.status(200).json({ facturas, total, limite: LIMITE });
+  } catch (error) {
+    console.error("❌ Error buscando ventas de tienda:", error);
+    return res.status(500).json({ error: "Error buscando ventas." });
   }
 });
 

@@ -13,6 +13,7 @@ import { io } from "socket.io-client";
 import { getToken } from "../authFetch";
 
 import { nombreAtendio } from "../utils/atendio";
+import { esLlavero } from "../utils/comisionable";
 const API_BASE = "https://chemas-sport-er-backend.onrender.com";
 const PENDIENTES_STORAGE_KEY = "chemasport_tienda_ventas_pendientes_v1";
 
@@ -267,6 +268,10 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
 
   const [facturasEmitidas, setFacturasEmitidas] = useState([]);
   const [searchHistorialFilter, setSearchHistorialFilter] = useState("");
+  // 🔎 Buscador general: con 2+ letras busca en TODAS las ventas (no solo el día/mes elegido)
+  const [busquedaGlobal, setBusquedaGlobal] = useState({ q: "", facturas: [], total: 0, limite: 0 });
+  const [buscandoGlobal, setBuscandoGlobal] = useState(false);
+  const [busquedaTick, setBusquedaTick] = useState(0);
   const [generandoTiquete, setGenerandoTiquete] = useState(false);
 
   const [contactosAlegra, setContactosAlegra] = useState([]);
@@ -503,10 +508,42 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
       const data = await res.json();
       const todasFacturas = Array.isArray(data?.facturas) ? data.facturas : [];
       setFacturasEmitidas(todasFacturas);
+      setBusquedaTick((n) => n + 1); // 👈 si hay búsqueda general abierta, se refresca también (anular, emitir…)
     } catch (err) {
       console.error("Error cargando resumen:", err);
     }
   };
+
+  const qGlobal = searchHistorialFilter.trim();
+  const modoBusquedaGlobal = qGlobal.length >= 2;
+
+  useEffect(() => {
+    if (!modoBusquedaGlobal) {
+      setBuscandoGlobal(false);
+      return;
+    }
+    let cancelado = false;
+    setBuscandoGlobal(true);
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/tienda/buscar?q=${encodeURIComponent(qGlobal)}`);
+        const data = await res.json().catch(() => ({}));
+        if (cancelado) return;
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        setBusquedaGlobal({
+          q: qGlobal,
+          facturas: Array.isArray(data.facturas) ? data.facturas : [],
+          total: Number(data.total) || 0,
+          limite: Number(data.limite) || 0
+        });
+      } catch (err) {
+        if (!cancelado) console.error("Error buscando ventas:", err);
+      } finally {
+        if (!cancelado) setBuscandoGlobal(false);
+      }
+    }, 350);
+    return () => { cancelado = true; clearTimeout(t); };
+  }, [qGlobal, modoBusquedaGlobal, busquedaTick]);
 
   useEffect(() => {
     fetchResumenTienda();
@@ -537,7 +574,7 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
             v.esIngresoExtra ||
             v.ubicacion === "Ingreso / Abono" ||
             (Array.isArray(v.items) && v.items[0]?.tienda === "Ingreso / Abono");
-          if (esAbono) return;
+          if (esAbono || esLlavero(v)) return; // 🔑 llaveros tampoco cuentan como prendas (no comisionan)
           totalPrendas += Number(v.totalUnidades || 1);
         });
       }
@@ -1525,16 +1562,24 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
   };
 
   const facturasFiltradas = useMemo(() => {
+    const coincide = (f, q) => {
+      const texto = [
+        f.cliente?.nombre, f.cliente?.cedula, f.cliente?.telefono, f.consecutivoOficial,
+        f.metodoPago, f.vendedor, f.fechaYMD, f.fechaHora,
+        ...(Array.isArray(f.ventas) ? f.ventas.map((v) => `${v.item || ""} ${v.tallasTexto || ""}`) : [])
+      ].join(" ").toLowerCase();
+      return q.split(/\s+/).filter(Boolean).every((p) => texto.includes(p));
+    };
+    if (modoBusquedaGlobal) {
+      // 🔎 Pendientes (de cualquier fecha, viven en este dispositivo) + lo que encontró el servidor en todas las ventas
+      const q = qGlobal.toLowerCase();
+      const pendientes = facturasPendientes.filter((f) => coincide(f, q));
+      return [...pendientes, ...busquedaGlobal.facturas];
+    }
     const combinadas = [...pendientesDelPeriodo, ...facturasEmitidas];
-    if (!searchHistorialFilter.trim()) return combinadas;
-    const q = searchHistorialFilter.toLowerCase();
-    return combinadas.filter(f => {
-      const cli = String(f.cliente?.nombre || "").toLowerCase();
-      const cons = String(f.consecutivoOficial || "").toLowerCase();
-      const met = String(f.metodoPago || "").toLowerCase();
-      return cli.includes(q) || cons.includes(q) || met.includes(q);
-    });
-  }, [pendientesDelPeriodo, facturasEmitidas, searchHistorialFilter]);
+    if (!qGlobal) return combinadas;
+    return combinadas.filter((f) => coincide(f, qGlobal.toLowerCase()));
+  }, [pendientesDelPeriodo, facturasEmitidas, facturasPendientes, busquedaGlobal, modoBusquedaGlobal, qGlobal]);
 
   const totalPages = Math.max(1, Math.ceil(facturasFiltradas.length / itemsPerPage));
   const safeCurrentPage = Math.min(currentPage, totalPages);
@@ -2161,17 +2206,28 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-6">
             <div>
               <h2 className="text-xl sm:text-2xl font-black text-black tracking-tight">
-                {tipoVistaCaja === "mes"
-                  ? `Ventas y Comprobantes del Mes (General)`
-                  : `Ventas y Comprobantes de Hoy (General)`}
+                {modoBusquedaGlobal
+                  ? `Búsqueda en todas las ventas`
+                  : tipoVistaCaja === "mes"
+                    ? `Ventas y Comprobantes del Mes (General)`
+                    : `Ventas y Comprobantes de Hoy (General)`}
               </h2>
               <p className="text-xs text-zinc-500 font-medium mt-0.5">
-                Mostrando {(safeCurrentPage - 1) * itemsPerPage + 1} - {Math.min(safeCurrentPage * itemsPerPage, facturasFiltradas.length)} de {facturasFiltradas.length} comprobantes.
+                {modoBusquedaGlobal && buscandoGlobal
+                  ? "Buscando en todas las ventas…"
+                  : facturasFiltradas.length === 0
+                    ? "Sin resultados."
+                    : `Mostrando ${(safeCurrentPage - 1) * itemsPerPage + 1} - ${Math.min(safeCurrentPage * itemsPerPage, facturasFiltradas.length)} de ${facturasFiltradas.length} comprobantes.`}
+                {modoBusquedaGlobal && !buscandoGlobal && busquedaGlobal.total > busquedaGlobal.facturas.length && (
+                  <span className="block text-amber-700 font-bold">
+                    Hay {busquedaGlobal.total} coincidencias; se muestran las {busquedaGlobal.facturas.length} más recientes. Escribí algo más específico.
+                  </span>
+                )}
               </p>
             </div>
 
-            <div className="relative w-full sm:w-64">
-              <input type="text" value={searchHistorialFilter} onChange={(e) => setSearchHistorialFilter(e.target.value)} placeholder="Buscar comprobante..." className="w-full pl-9 pr-4 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-xs font-bold text-black outline-none focus:border-black" />
+            <div className="relative w-full sm:w-80">
+              <input type="text" value={searchHistorialFilter} onChange={(e) => setSearchHistorialFilter(e.target.value)} placeholder="Buscar en todas las ventas (cliente, cédula, #, camiseta…)" title="Busca en todas las ventas de la tienda, no solo en el día o mes elegido" className="w-full pl-9 pr-4 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-xs font-bold text-black outline-none focus:border-black" />
               <FaSearch className="absolute left-3.5 top-3 -translate-y-1/2 text-zinc-400" size={13} />
             </div>
           </div>
@@ -2179,7 +2235,9 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
           {facturasFiltradas.length === 0 ? (
             <div className="text-center py-12 bg-zinc-50 rounded-2xl border border-zinc-100">
               <p className="text-zinc-400 font-bold text-xs uppercase tracking-wider">
-                No hay ventas ni comprobantes en tienda para este periodo ({tipoVistaCaja === "mes" ? selectedMesYM : selectedDate}).
+                {modoBusquedaGlobal
+                  ? (buscandoGlobal ? "Buscando…" : `No se encontraron ventas con "${qGlobal}".`)
+                  : `No hay ventas ni comprobantes en tienda para este periodo (${tipoVistaCaja === "mes" ? selectedMesYM : selectedDate}).`}
               </p>
             </div>
           ) : (
