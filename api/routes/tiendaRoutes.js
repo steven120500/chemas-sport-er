@@ -30,12 +30,9 @@ function limpiarTexto(str = "") {
     .trim();
 }
 
+// 📅 Día de hoy en hora de Costa Rica (Render corre en UTC: después de las 6 pm ya sería "mañana")
 function getHoyYMD() {
-  const ahora = new Date();
-  const yyyy = ahora.getFullYear();
-  const mm = String(ahora.getMonth() + 1).padStart(2, '0');
-  const dd = String(ahora.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Costa_Rica' }).format(new Date());
 }
 
 /* ========================================================

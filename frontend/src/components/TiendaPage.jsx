@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { 
   FaChevronLeft, FaStore, FaCalendarAlt, FaSearch, 
@@ -224,6 +224,25 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
   const [verCaja, setVerCaja] = useState(false);
   const [selectedDate, setSelectedDate] = useState(() => getFechaHoyYMD());
   const [selectedMesYM, setSelectedMesYM] = useState(() => getFechaHoyYMD().slice(0, 7));
+
+  // 🌙 Si la pestaña queda abierta de un día para otro y se estaba viendo "hoy", pasa sola al día nuevo
+  const hoyVistoRef = useRef(getFechaHoyYMD());
+  useEffect(() => {
+    const revisarCambioDeDia = () => {
+      const hoy = getFechaHoyYMD();
+      const ayer = hoyVistoRef.current;
+      if (hoy === ayer) return;
+      hoyVistoRef.current = hoy;
+      setSelectedDate((actual) => (actual === ayer ? hoy : actual));
+      setSelectedMesYM((actual) => (actual === ayer.slice(0, 7) ? hoy.slice(0, 7) : actual));
+    };
+    const id = setInterval(revisarCambioDeDia, 60 * 1000);
+    document.addEventListener("visibilitychange", revisarCambioDeDia);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", revisarCambioDeDia);
+    };
+  }, []);
   const [fondoCajaBase, setFondoCajaBase] = useState(() => {
     try { return Number(localStorage.getItem("chemasport_tienda_fondo_caja") || 0); } catch { return 0; }
   });
@@ -1157,7 +1176,8 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
       esPendiente: true,
       consecutivoOficial: "PENDIENTE",
       fechaHora: getHoraActualCR(),
-      fechaYMD: selectedDate,
+      // 📅 La venta nueva va SIEMPRE al día de hoy (no al día que se esté viendo en la caja)
+      fechaYMD: getFechaHoyYMD(),
       tipo: formCliente.tipoEmision,
       vendedor: nombreUsuarioActual,
       cliente: {
@@ -1260,7 +1280,7 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
       montoEfectivo: facturaPendiente.montoEfectivo,
       montoDatafono: facturaPendiente.montoDatafono,
       montoSinpe: facturaPendiente.montoSinpe,
-      fechaYMD: facturaPendiente.fechaYMD || selectedDate,
+      fechaYMD: facturaPendiente.fechaYMD || getFechaHoyYMD(),
       fechaHora: new Date().toLocaleString("es-CR", { timeZone: "America/Costa_Rica" })
     };
 
@@ -1422,7 +1442,8 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
                   montoEfectivo: nuevosMontos.montoEfectivo,
                   montoDatafono: nuevosMontos.montoDatafono,
                   montoSinpe: nuevosMontos.montoSinpe,
-                  fechaYMD: selectedDate
+                  // 📅 Al quitar un artículo la factura se queda en su día original
+                  fechaYMD: factura.fechaYMD || getFechaHoyYMD()
                 };
 
                 const resReemitir = await fetch(`${API_BASE}/api/tienda/emitir`, {
