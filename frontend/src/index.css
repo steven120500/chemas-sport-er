@@ -4543,6 +4543,8 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 .vw-page .vw-btn.is-dark { background: #000; color: #fff; border-color: #000; }
 .vw-page .vw-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .vw-page .vw-btn.is-danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+.vw-page .vw-btn.is-wa { background: #25d366; border-color: #25d366; color: #fff !important; }
+.vw-page .vw-btn.is-wa:hover { background: #1ebe5a; border-color: #1ebe5a; }
 .vw-page .vw-trash { margin-left: auto; color: #b91c1c; }
 .vw-page .vw-trash:hover { border-color: #dc2626; }
 .vw-page .vw-trash.is-danger { color: #fff; }

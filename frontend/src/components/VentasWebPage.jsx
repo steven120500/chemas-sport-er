@@ -54,6 +54,31 @@ const ESTADOS = [
   { v: "pendiente", t: "Sin pagar" }, // 👈 incluye las rechazadas y los pedidos por WhatsApp
 ];
 
+// 💬 Mensaje para ofrecerle al cliente terminar la compra por WhatsApp (cuando el pago en la página no pasó)
+function mensajeCompraWa(o, etiquetaEnvio) {
+  const nombre = String(o.cliente?.nombre || "").trim().split(/\s+/)[0] || "";
+  const lineas = (o.items || []).map((i) => {
+    const talla = i.talla === "U" ? "Talla única" : `Talla ${i.talla}`;
+    const dorsal = i.dorsal?.name || i.dorsal?.number ? ` · ${textoDorsal(i.dorsal)}` : "";
+    return `• ${i.cantidad}× ${i.name} (${talla}${dorsal}) – ${colones(i.precio * i.cantidad)}`;
+  });
+  const lugar = o.entrega?.tipo === "retiro"
+    ? "Retiro en tienda"
+    : [o.entrega?.distrito, o.entrega?.canton, o.entrega?.provincia].filter(Boolean).join(", ");
+  return [
+    `¡Hola${nombre ? ` ${nombre}` : ""}! 👋 Te escribimos de ChemaSport ER.`,
+    `Vimos que intentaste pagar tu orden ${o.orderNumber} en la página pero el pago no se pudo completar.`,
+    "",
+    "🛒 *Tu pedido:*",
+    ...lineas,
+    `Envío (${etiquetaEnvio}): ${o.envio ? colones(o.envio) : "Gratis"}`,
+    `*Total: ${colones(o.total)}*`,
+    ...(lugar ? [`📍 ${lugar}`] : []),
+    "",
+    "¿Quieres efectuar la compra por acá? 😊",
+  ].join("\n");
+}
+
 // ❓ Qué pasó con una orden sin pagar
 const MIN_PAGANDO = 20; // lo que dura el apartado mientras está en Tilopay
 function quePaso(o) {
@@ -592,6 +617,17 @@ export default function VentasWebPage({ isSuperUser, puedeVer = isSuperUser }) {
                                 ? (o.stock?.movimientos?.length ? "¿Borrar? Devuelve el stock" : "¿Seguro? Tocá de nuevo")
                                 : "Borrar"}
                             </button>
+                            )}
+                            {o.estado !== "pagada" && !porWa && tel && (
+                              <a
+                                className="vw-btn is-wa"
+                                href={`https://wa.me/506${tel}?text=${encodeURIComponent(mensajeCompraWa(o, E.t))}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Mandarle el pedido por WhatsApp para terminar la compra por chat"
+                              >
+                                <FaWhatsapp /> Comprar por WhatsApp
+                              </a>
                             )}
                             {((o.estado === "pendiente" && !porWa) || o.stock?.estado === "error") && (
                               <button type="button" className="vw-btn" disabled={accion === o._id} onClick={() => ejecutar(o, "verificar")}>
