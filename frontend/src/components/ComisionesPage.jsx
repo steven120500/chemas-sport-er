@@ -202,6 +202,7 @@ function parseSaleDetails(log) {
     vendedor, 
     items, 
     totalUnidades: unidadesFinales, 
+    unidadesReales: totalUnidades, // 👈 sin el "|| 1" de respaldo: 0 si el registro no movió prendas
     tallasTexto, 
     dorsalTexto,
     productId, 
@@ -217,6 +218,7 @@ export default function ComisionesPage({ isSuperUser = false, user = null }) {
   const [loading, setLoading] = useState(true);
   const [selectedMonth, setSelectedMonth] = useState(() => ymLocal());
   const [searchFilter, setSearchFilter] = useState("");
+  const [filtroEmpleado, setFiltroEmpleado] = useState(""); // 👤 "" = todos los empleados
   const [comisionPorPrenda, setComisionPorPrenda] = useState(800);
   const [comisionContrapedido, setComisionContrapedido] = useState(400); 
   const [generandoTiquete, setGenerandoTiquete] = useState(false);
@@ -525,7 +527,7 @@ export default function ComisionesPage({ isSuperUser = false, user = null }) {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchFilter]);
+  }, [searchFilter, filtroEmpleado]);
 
   const ventasFiltradas = useMemo(() => {
     if (!Array.isArray(logs)) return [];
@@ -533,7 +535,9 @@ export default function ComisionesPage({ isSuperUser = false, user = null }) {
       const parsed = parseSaleDetails(log);
       const actionStr = String(log?.action || "").toLowerCase();
       const detailsStr = String(log?.details || "").toLowerCase();
-      const esVenta = actionStr.includes("vend") || (parsed.totalUnidades > 0 && !actionStr.includes("ajust") && !actionStr.includes("actualiz") && !detailsStr.includes("ajuste"));
+      // 🚫 Crear / eliminar / editar productos nunca es venta (antes "eliminó producto" contaba 1 prenda por el respaldo "|| 1")
+      const noEsVenta = /elimin|cre[oó]|ajust|actualiz|edit/.test(actionStr) || detailsStr.includes("ajuste");
+      const esVenta = !noEsVenta && (actionStr.includes("vend") || parsed.unidadesReales > 0);
       return { ...log, ...parsed, esVenta };
     }).filter((v) => v.esVenta && v.totalUnidades > 0 && esComisionable(v)); // 🔑 llaveros no comisionan
 
@@ -736,11 +740,23 @@ export default function ComisionesPage({ isSuperUser = false, user = null }) {
       .sort((a, b) => b.totalUdsCombinadas - a.totalUdsCombinadas);
   }, [ventasFiltradas, comisionPorPrenda, comisionContrapedido, contrapedidosMes, selectedMonth, storedUser?.isSuperUser]);
 
+  // 👤 Empleados con ventas en el periodo (para el select), con cuántas ventas tiene cada uno
+  const empleadosConVentas = useMemo(() => {
+    const conteo = {};
+    ventasFiltradas.forEach((v) => {
+      const nombre = String(v.vendedor || "").trim();
+      if (nombre) conteo[nombre] = (conteo[nombre] || 0) + 1;
+    });
+    return Object.entries(conteo).sort((a, b) => a[0].localeCompare(b[0], "es"));
+  }, [ventasFiltradas]);
+
   const tablaVentas = useMemo(() => {
-    if (!searchFilter.trim()) return ventasFiltradas;
+    let lista = ventasFiltradas;
+    if (filtroEmpleado) lista = lista.filter((v) => String(v.vendedor || "").trim() === filtroEmpleado);
+    if (!searchFilter.trim()) return lista;
     const q = searchFilter.toLowerCase();
-    return ventasFiltradas.filter((v) => v.vendedor.toLowerCase().includes(q) || v.cliente.toLowerCase().includes(q) || String(v.item || "").toLowerCase().includes(q) || String(v.dorsalTexto || "").toLowerCase().includes(q));
-  }, [ventasFiltradas, searchFilter]);
+    return lista.filter((v) => v.vendedor.toLowerCase().includes(q) || v.cliente.toLowerCase().includes(q) || String(v.item || "").toLowerCase().includes(q) || String(v.dorsalTexto || "").toLowerCase().includes(q));
+  }, [ventasFiltradas, searchFilter, filtroEmpleado]);
 
   const totalPages = Math.max(1, Math.ceil(tablaVentas.length / itemsPerPage));
   const safeCurrentPage = Math.min(currentPage, totalPages);
@@ -1531,6 +1547,17 @@ export default function ComisionesPage({ isSuperUser = false, user = null }) {
                   <FaReceipt size={14} /> Emitir {ventasSeleccionadas.length} en 1 Tiquete
                 </button>
               )}
+              <select
+                value={filtroEmpleado}
+                onChange={(e) => setFiltroEmpleado(e.target.value)}
+                aria-label="Filtrar por empleado"
+                className={`w-full sm:w-48 px-3 py-2.5 border rounded-xl text-xs font-bold outline-none focus:border-black cursor-pointer ${filtroEmpleado ? "bg-black text-white border-black" : "bg-zinc-50 text-black border-zinc-200"}`}
+              >
+                <option value="">Todos los empleados</option>
+                {empleadosConVentas.map(([nombre, n]) => (
+                  <option key={nombre} value={nombre}>{nombre} ({n})</option>
+                ))}
+              </select>
               <div className="relative w-full sm:w-64">
                 <input type="text" value={searchFilter} onChange={(e) => setSearchFilter(e.target.value)} placeholder="Buscar por cliente o empleado ..." className="w-full pl-9 pr-4 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-xs font-bold text-black outline-none focus:border-black" />
                 <FaSearch className="absolute left-3.5 top-3 -translate-y-1/2 text-zinc-400" size={13} />
