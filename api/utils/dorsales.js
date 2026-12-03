@@ -49,6 +49,63 @@ export async function hermanosDe(product) {
   return numerables.filter((p) => normDorsal(p.name) === nombre);
 }
 
+/** Todos los productos con el mismo nombre (numerables o no), sin incluir el actual */
+async function mismosNombre(product) {
+  const nombre = normDorsal(product?.name);
+  if (!nombre) return [];
+  // Primero solo los nombres (liviano: corre en cada edición/venta) y luego se traen completos los que coinciden
+  const nombres = await Product.find({ _id: { $ne: product._id } }).select('name').lean();
+  const ids = nombres.filter((p) => normDorsal(p.name) === nombre).map((p) => p._id);
+  return ids.length ? Product.find({ _id: { $in: ids } }) : [];
+}
+
+const conImpresiones = (p) => Boolean(p?.isNumerable) && (p.dorsalOptions || []).some((o) => o && (o.name || o.number));
+const copiaOpciones = (lista) =>
+  (lista || [])
+    .map((o) => (o?.toObject ? o.toObject() : { ...o }))
+    .filter((o) => o && (o.name || o.number))
+    .map(({ name, number, quantity, imageUrl }) => ({ name: name || '', number: number || '', quantity: Math.max(0, Number(quantity) || 0), imageUrl: imageUrl || '' }));
+
+/**
+ * 👯 Player ↔ Fan iguales: si este producto tiene impresiones y un hermano (mismo nombre) no es numerable
+ * o no tiene ninguna, el hermano las adopta (se marca numerable, misma lista, misma cantidad y misma fuente).
+ * Si es al revés (este no tiene y el hermano sí), este adopta las del hermano (salvo `soloDar`).
+ * Devuelve { adoptaron: [{ _id, name, type }], adoptado: documento | null }.
+ */
+export async function emparejarImpresiones(product, io, { soloDar = false } = {}) {
+  const res = { adoptaron: [], adoptado: null };
+  if (!product?._id) return res;
+  const hermanos = await mismosNombre(product);
+  if (!hermanos.length) return res;
+
+  const adoptar = async (destino, origen) => {
+    destino.isNumerable = true;
+    destino.dorsalOptions = copiaOpciones(origen.dorsalOptions);
+    if (origen.teamFont) destino.teamFont = origen.teamFont;
+    destino.markModified('dorsalOptions');
+    await destino.save();
+    if (io) emitProductUpdate(io, destino.toObject());
+    return destino;
+  };
+
+  if (conImpresiones(product)) {
+    for (const h of hermanos) {
+      if (conImpresiones(h)) continue;
+      await adoptar(h, product);
+      res.adoptaron.push({ _id: String(h._id), name: h.name, type: h.type });
+    }
+    return res;
+  }
+  if (soloDar) return res; // al editar: si a este le quitaron las impresiones a propósito, no se las vuelve a poner
+
+  const origen = hermanos.find(conImpresiones);
+  if (origen) {
+    const doc = typeof product.save === 'function' ? product : await Product.findById(product._id);
+    if (doc) res.adoptado = await adoptar(doc, origen);
+  }
+  return res;
+}
+
 /**
  * Rebaja 1 por cada impresión en una lista de dorsalOptions (objetos planos). Solo si queda > 0.
  * Devuelve [{ name, number, qty }] con lo que sí se rebajó.

@@ -8,7 +8,7 @@ import multer from 'multer';
 import { requireAuth, requireRole, canSeeHidden, escapeRegex } from '../middleware/auth.js';
 import { emitProductUpdate } from '../utils/realtime.js';
 import { catalogoCacheado } from '../utils/catalogoCache.js'; // ⚡ caché del catálogo público
-import { leerImpresiones, rebajarEnOpciones, rebajarEnHermanos, devolverImpresiones, esMismaImpresion, cambiosManuales, sincronizarManualEnHermanos } from '../utils/dorsales.js';
+import { leerImpresiones, rebajarEnOpciones, rebajarEnHermanos, devolverImpresiones, esMismaImpresion, cambiosManuales, sincronizarManualEnHermanos, emparejarImpresiones } from '../utils/dorsales.js';
 
 const router = express.Router();
 
@@ -209,12 +209,17 @@ router.post('/', requireRole('add'), upload.any(), async (req, res) => {
       teamFont 
     });
 
+    // 👯 Player ↔ Fan iguales: si ya existe la hermana (mismo nombre), comparten impresiones (en las dos direcciones)
+    const emparejados = await emparejarImpresiones(product, req.app.get('io'));
+
     await History.create({
       user: whoDidIt(req),
       action: 'creó producto',
       item: `${product.name} (${product.type})`,
       date: new Date(),
-      details: `imagen: ${imageSrc} | descuento: ${product.discountPrice}`,
+      details: `imagen: ${imageSrc} | descuento: ${product.discountPrice}`
+        + (emparejados.adoptado ? ' | 👯 Impresiones copiadas de su hermana Player/Fan' : '')
+        + (emparejados.adoptaron.length ? ` | 👯 Impresiones activadas en: ${emparejados.adoptaron.map((p) => `${p.name} (${p.type})`).join(', ')}` : ''),
     });
 
     res.status(201).json(product);
@@ -451,6 +456,12 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
       ...(await rebajarEnHermanos(updated, impresiones, io)),
     ];
 
+    // 👯 Si el hermano Player/Fan no era numerable (o no tenía impresiones), adopta las de este
+    const emparejados = await emparejarImpresiones(updated, io, { soloDar: true });
+    const emparejadosText = emparejados.adoptaron.length
+      ? ` | 👯 Impresiones activadas en: ${emparejados.adoptaron.map((p) => `${p.name} (${p.type})`).join(', ')}`
+      : '';
+
     const updatedObj = updated.toObject();
 
     // 🧹 Imágenes que tenía antes y ya no usa (foto reemplazada / dorsal cambiado):
@@ -493,7 +504,7 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
         detalleText = `[ID:${prev._id}] | ${detalleText}`;
       }
 
-      detalleText += selectedDorsalText + sincronizadosText;
+      detalleText += selectedDorsalText + sincronizadosText + emparejadosText;
 
       await History.create({
         user: user,
