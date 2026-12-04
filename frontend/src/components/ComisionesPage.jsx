@@ -740,12 +740,13 @@ export default function ComisionesPage({ isSuperUser = false, user = null }) {
       .sort((a, b) => b.totalUdsCombinadas - a.totalUdsCombinadas);
   }, [ventasFiltradas, comisionPorPrenda, comisionContrapedido, contrapedidosMes, selectedMonth, storedUser?.isSuperUser]);
 
-  // 👤 Empleados con ventas en el periodo (para el select), con cuántas ventas tiene cada uno
+  // 👤 Empleados con ventas en el periodo (para el select), con cuántas prendas lleva cada uno
+  // (mismo conteo que la columna "Stock" del ranking: suma de totalUnidades)
   const empleadosConVentas = useMemo(() => {
     const conteo = {};
     ventasFiltradas.forEach((v) => {
       const nombre = String(v.vendedor || "").trim();
-      if (nombre) conteo[nombre] = (conteo[nombre] || 0) + 1;
+      if (nombre) conteo[nombre] = (conteo[nombre] || 0) + (Number(v.totalUnidades) || 0);
     });
     return Object.entries(conteo).sort((a, b) => a[0].localeCompare(b[0], "es"));
   }, [ventasFiltradas]);
@@ -1555,7 +1556,7 @@ export default function ComisionesPage({ isSuperUser = false, user = null }) {
               >
                 <option value="">Todos los empleados</option>
                 {empleadosConVentas.map(([nombre, n]) => (
-                  <option key={nombre} value={nombre}>{nombre} ({n})</option>
+                  <option key={nombre} value={nombre}>{esSuperAdmin ? `${nombre} (${n})` : nombre}</option>
                 ))}
               </select>
               <div className="relative w-full sm:w-64">

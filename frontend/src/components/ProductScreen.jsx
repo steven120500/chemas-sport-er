@@ -119,9 +119,9 @@ const getDorsalLayout = (teamFont, productType = "") => {
   if (teamFont === 'river') {
     return {
       // 🔥 CONFIGURACIÓN SEPARADA PARA RIVER (PLAYER / FAN) 🔥
-      boxWidth: isPlayer ? "56%": "54%",      
+      boxWidth: isPlayer ? "56%": "56%",      
       offsetY: isPlayer ? "-25%": "-22%",       
-      offsetX: isPlayer ? "-3%": "-2%",       
+      offsetX: isPlayer ? "-3%": "-5%",       
       nameY: 120,           
       nameCurve: 128,       
       nameSize: 38,         
@@ -136,9 +136,9 @@ const getDorsalLayout = (teamFont, productType = "") => {
 
   // Por defecto (Barcelona)
   return {
-    boxWidth: "60%",      
+    boxWidth: "55%",      
     offsetY: "-0%",       
-    offsetX: "-3%",       
+    offsetX: "-4%",       
     nameY: 160,           
     nameCurve: 30,       
     nameSize: 50,         
