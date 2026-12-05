@@ -15,6 +15,10 @@ router.use(requireAuth);
 const ALEGRA_EMAIL = process.env.ALEGRA_EMAIL || "";
 const ALEGRA_TOKEN = process.env.ALEGRA_TOKEN || "";
 if (!ALEGRA_EMAIL || !ALEGRA_TOKEN) console.error("⚠️  Faltan ALEGRA_EMAIL / ALEGRA_TOKEN en las variables de entorno: la facturación con Alegra no va a funcionar.");
+
+// 📧 Correo de relleno que manda la Tienda cuando el cliente no da uno, y a dónde va la factura en ese caso
+const CORREO_RELLENO = "cliente@chemasporter.com";
+const CORREO_COPIA_TIENDA = process.env.ALEGRA_COPIA_CORREO || "chemasport__er@outlook.com";
 const ID_NUMERACION_INTERNA = 1;
 const ID_ITEM_FALLBACK = 8;
 
@@ -410,7 +414,10 @@ router.post('/emitir', async (req, res) => {
 
     const credentials = Buffer.from(`${ALEGRA_EMAIL}:${ALEGRA_TOKEN}`).toString('base64');
     let clientId = 2;
-    const correoLimpio = (email && email.includes("@")) ? email.trim() : "";
+    // 📧 "cliente@chemasporter.com" es el relleno de la Tienda cuando el cliente no da correo: no existe
+    // (rebotaba en cada factura y Outlook terminó frenando las copias de Alegra), así que cuenta como "sin correo"
+    const correoTmp = (email && email.includes("@")) ? email.trim() : "";
+    const correoLimpio = correoTmp.toLowerCase() === CORREO_RELLENO ? "" : correoTmp;
     const cedulaLimpiada = cedula ? String(cedula).replace(/\D/g, "") : "";
     const telefonoLimpiado = telefono ? String(telefono).replace(/\D/g, "") : "";
 
@@ -623,7 +630,9 @@ router.post('/emitir', async (req, res) => {
 
     let correoEnviado = false;
     let correoError = "";
-    if (correoLimpio && alegraData.id) {
+    // Con correo del cliente: a él + copia a la tienda. Sin correo: solo a la tienda (sin rebotes)
+    const correoDestino = correoLimpio || CORREO_COPIA_TIENDA;
+    if (correoDestino && alegraData.id) {
       try {
         const emailRes = await fetch(`https://api.alegra.com/api/v1/invoices/${alegraData.id}/email`, {
           method: "POST",
@@ -632,7 +641,7 @@ router.post('/emitir', async (req, res) => {
             "Content-Type": "application/json",
             "Accept": "application/json"
           },
-          body: JSON.stringify({ emails: [correoLimpio], sendCopyToUser: true })
+          body: JSON.stringify({ emails: [correoDestino], sendCopyToUser: !!correoLimpio })
         });
         if (emailRes.ok) correoEnviado = true;
         else {
