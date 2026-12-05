@@ -1,3 +1,4 @@
+import { mandarCopiaFacturaTienda } from '../utils/copiaFactura.js';
 import express from 'express';
 
 import { requireAuth } from '../middleware/auth.js';
@@ -9,7 +10,6 @@ router.use(requireAuth);
 
 const ALEGRA_EMAIL = process.env.ALEGRA_EMAIL || "";
 const ALEGRA_TOKEN = process.env.ALEGRA_TOKEN || "";
-const CORREO_COPIA_TIENDA = process.env.ALEGRA_COPIA_CORREO || "chemasport__er@outlook.com"; // 📧 la tienda recibe copia de cada factura
 if (!ALEGRA_EMAIL || !ALEGRA_TOKEN) console.error("⚠️  Faltan ALEGRA_EMAIL / ALEGRA_TOKEN en las variables de entorno: la facturación con Alegra no va a funcionar.");
 
 // ID DE LA NUMERACIÓN INTERNA (NO ELECTRÓNICA)
@@ -488,6 +488,13 @@ const fechaActual = formatter.format(new Date());
       }
     }
 
+    // 📧 Copia para la tienda por nuestro SMTP (utils/copiaFactura.js), sin esperar
+    mandarCopiaFacturaTienda({
+      alegraId: alegraData.id,
+      consecutivo: alegraData.numberTemplate?.fullNumber || String(alegraData.id || ""),
+      cliente: nombreCliente, correoCliente: correoLimpio, total: totalFactura, origen: "Facturación Alegra"
+    });
+
     // 🔥 7. ENVIAR POR CORREO AUTOMÁTICAMENTE DESDE ALEGRA (TANTO ELECTRÓNICAS COMO INTERNAS NO ELECTRÓNICAS)
     let correoEnviado = false;
     if (correoLimpio && alegraData.id) {
@@ -500,10 +507,9 @@ const fechaActual = formatter.format(new Date());
             "Content-Type": "application/json",
             "Accept": "application/json"
           },
-          // 📧 La tienda va como destinataria directa (la copia de sendCopyToUser no le llegaba a Outlook)
           body: JSON.stringify({
-            emails: [...new Set([correoLimpio, CORREO_COPIA_TIENDA].filter(Boolean).map(c => c.toLowerCase()))],
-            sendCopyToUser: false
+            emails: [correoLimpio],
+            sendCopyToUser: false // 📧 la copia de la tienda va por nuestro SMTP (abajo): la de Alegra Outlook la bota
           })
         });
 

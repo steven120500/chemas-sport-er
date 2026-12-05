@@ -12,6 +12,7 @@ import { consultarOrden, tilopayConfigurado } from './tilopay.js';
 import { ajustarStockPorUbicacion, obtenerMapaProductosAlegra, resolverProductoYPrecioBase } from '../routes/tiendaRoutes.js';
 import { ADMIN_ROOM } from './realtime.js';
 import { enviarCorreo, correoAvisoVenta, correoGuia, correoConfigurado, CORREO_AVISO_VENTAS } from './correo.js';
+import { mandarCopiaFacturaTienda } from './copiaFactura.js';
 import { liberarReservasOrden } from './reservas.js';
 import { registrarGuiaCorreos, codigoPostalCCR } from '../routes/correosRoutes.js';
 import { pdfGuiaCorreos } from './guiaPdfCorreos.js';
@@ -41,7 +42,6 @@ const mismaOrden = (deTilopay, nuestra) => {
 
 const ALEGRA_EMAIL = process.env.ALEGRA_EMAIL || '';
 const ALEGRA_TOKEN = process.env.ALEGRA_TOKEN || '';
-const CORREO_COPIA_TIENDA = process.env.ALEGRA_COPIA_CORREO || 'chemasport__er@outlook.com'; // 📧 la tienda recibe copia de cada factura
 const alegraAuth = () => Buffer.from(`${ALEGRA_EMAIL}:${ALEGRA_TOKEN}`).toString('base64');
 let cacheImpuestoExentoId = null;
 
@@ -325,9 +325,15 @@ export async function facturarOrden(ordenId, { forzar = false, tipo } = {}) {
       const pdf = await alegra(`/invoices/${inv.id}?fields=pdf`).catch(() => ({ data: {} }));
       pdfUrl = pdf.data?.pdf || pdf.data?.pdfUrl || '';
     }
+    // 📧 Copia para la tienda por nuestro SMTP (utils/copiaFactura.js): la que manda Alegra, Outlook la bota
+    mandarCopiaFacturaTienda({
+      alegraId: inv.id, consecutivo: inv.numberTemplate?.fullNumber || String(inv.id || ''),
+      cliente: orden.cliente?.nombre || '', correoCliente: orden.cliente?.correo || '', total: orden.total, pdfUrl,
+      origen: `Venta web ${orden.orderNumber}`,
+    });
     let correoEnviado = false;
     if (orden.cliente?.correo && inv.id) {
-      const em = await alegra(`/invoices/${inv.id}/email`, { method: 'POST', body: { emails: [...new Set([orden.cliente.correo, CORREO_COPIA_TIENDA].filter(Boolean).map(c => String(c).trim().toLowerCase()))], sendCopyToUser: false } }).catch(() => ({ ok: false }));
+      const em = await alegra(`/invoices/${inv.id}/email`, { method: 'POST', body: { emails: [orden.cliente.correo], sendCopyToUser: false } }).catch(() => ({ ok: false }));
       correoEnviado = em.ok;
     }
 

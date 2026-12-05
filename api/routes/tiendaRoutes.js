@@ -1,3 +1,4 @@
+import { mandarCopiaFacturaTienda } from '../utils/copiaFactura.js';
 import express from 'express';
 import TiendaFactura from '../models/TiendaFactura.js';
 import Product from '../models/Product.js';
@@ -16,9 +17,8 @@ const ALEGRA_EMAIL = process.env.ALEGRA_EMAIL || "";
 const ALEGRA_TOKEN = process.env.ALEGRA_TOKEN || "";
 if (!ALEGRA_EMAIL || !ALEGRA_TOKEN) console.error("⚠️  Faltan ALEGRA_EMAIL / ALEGRA_TOKEN en las variables de entorno: la facturación con Alegra no va a funcionar.");
 
-// 📧 Correo de relleno que manda la Tienda cuando el cliente no da uno, y a dónde va la factura en ese caso
+// 📧 Correo de relleno que manda la Tienda cuando el cliente no da uno
 const CORREO_RELLENO = "cliente@chemasporter.com";
-const CORREO_COPIA_TIENDA = process.env.ALEGRA_COPIA_CORREO || "chemasport__er@outlook.com";
 const ID_NUMERACION_INTERNA = 1;
 const ID_ITEM_FALLBACK = 8;
 
@@ -630,10 +630,14 @@ router.post('/emitir', async (req, res) => {
 
     let correoEnviado = false;
     let correoError = "";
-    // 📧 La tienda va como destinataria directa (no con sendCopyToUser: esa copia sale "a nombre" de la
-    // misma cuenta de Outlook y Outlook la frenaba). Con correo del cliente: cliente + tienda. Sin correo: solo la tienda
-    const correosDestino = [...new Set([correoLimpio, CORREO_COPIA_TIENDA].filter(Boolean).map(c => c.toLowerCase()))];
-    if (correosDestino.length && alegraData.id) {
+    // 📧 Al cliente se la manda Alegra. La copia de la tienda va por nuestro SMTP (utils/copiaFactura.js):
+    // lo que Alegra manda a chemasport__er@outlook.com, Outlook lo bota en silencio
+    mandarCopiaFacturaTienda({
+      alegraId: alegraData.id,
+      consecutivo: alegraData.numberTemplate?.fullNumber || String(alegraData.id || ""),
+      cliente: nombreCliente, correoCliente: correoLimpio, total: totalFactura, pdfUrl, origen: "Tienda física"
+    });
+    if (correoLimpio && alegraData.id) {
       try {
         const emailRes = await fetch(`https://api.alegra.com/api/v1/invoices/${alegraData.id}/email`, {
           method: "POST",
@@ -642,7 +646,7 @@ router.post('/emitir', async (req, res) => {
             "Content-Type": "application/json",
             "Accept": "application/json"
           },
-          body: JSON.stringify({ emails: correosDestino, sendCopyToUser: false })
+          body: JSON.stringify({ emails: [correoLimpio], sendCopyToUser: false })
         });
         if (emailRes.ok) correoEnviado = true;
         else {
