@@ -1309,6 +1309,8 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
       if (!response.ok) throw new Error(data.error || "No se pudo emitir el comprobante");
 
       toastHOT.success(`¡Factura #${data.consecutivoOficial} emitida con éxito!`, { id: toastId });
+      // 📧 Si Alegra no quiso mandar el correo, que se vea (antes fallaba callado)
+      if (data.correoError) toastHOT.error(`La factura se hizo, pero Alegra no mandó el correo: ${data.correoError}`, { duration: 9000 });
 
       setFacturasPendientes((prev) => prev.filter((item) => item._id !== facturaPendiente._id));
 

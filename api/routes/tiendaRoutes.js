@@ -622,6 +622,7 @@ router.post('/emitir', async (req, res) => {
     }
 
     let correoEnviado = false;
+    let correoError = "";
     if (correoLimpio && alegraData.id) {
       try {
         const emailRes = await fetch(`https://api.alegra.com/api/v1/invoices/${alegraData.id}/email`, {
@@ -634,7 +635,16 @@ router.post('/emitir', async (req, res) => {
           body: JSON.stringify({ emails: [correoLimpio], sendCopyToUser: true })
         });
         if (emailRes.ok) correoEnviado = true;
-      } catch (e) {}
+        else {
+          // 👈 Antes el error se tragaba en silencio: ahora queda en el log de Render
+          const detalle = await emailRes.text().catch(() => "");
+          correoError = `Alegra ${emailRes.status}: ${detalle.slice(0, 300)}`;
+          console.error(`📧 No se pudo mandar el correo de la factura ${alegraData.id}:`, correoError);
+        }
+      } catch (e) {
+        correoError = e.message;
+        console.error(`📧 Error mandando el correo de la factura ${alegraData.id}:`, e.message);
+      }
     }
 
     const consecutivoOficial = alegraData.numberTemplate
@@ -731,6 +741,7 @@ router.post('/emitir', async (req, res) => {
       consecutivoOficial,
       totalCobrado: totalFactura,
       correoEnviado,
+      correoError,
       pdfUrl,
       facturaTienda: nuevaFacturaTienda
     });
