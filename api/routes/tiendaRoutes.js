@@ -630,9 +630,10 @@ router.post('/emitir', async (req, res) => {
 
     let correoEnviado = false;
     let correoError = "";
-    // Con correo del cliente: a él + copia a la tienda. Sin correo: solo a la tienda (sin rebotes)
-    const correoDestino = correoLimpio || CORREO_COPIA_TIENDA;
-    if (correoDestino && alegraData.id) {
+    // 📧 La tienda va como destinataria directa (no con sendCopyToUser: esa copia sale "a nombre" de la
+    // misma cuenta de Outlook y Outlook la frenaba). Con correo del cliente: cliente + tienda. Sin correo: solo la tienda
+    const correosDestino = [...new Set([correoLimpio, CORREO_COPIA_TIENDA].filter(Boolean).map(c => c.toLowerCase()))];
+    if (correosDestino.length && alegraData.id) {
       try {
         const emailRes = await fetch(`https://api.alegra.com/api/v1/invoices/${alegraData.id}/email`, {
           method: "POST",
@@ -641,7 +642,7 @@ router.post('/emitir', async (req, res) => {
             "Content-Type": "application/json",
             "Accept": "application/json"
           },
-          body: JSON.stringify({ emails: [correoDestino], sendCopyToUser: !!correoLimpio })
+          body: JSON.stringify({ emails: correosDestino, sendCopyToUser: false })
         });
         if (emailRes.ok) correoEnviado = true;
         else {

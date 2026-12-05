@@ -41,6 +41,7 @@ const mismaOrden = (deTilopay, nuestra) => {
 
 const ALEGRA_EMAIL = process.env.ALEGRA_EMAIL || '';
 const ALEGRA_TOKEN = process.env.ALEGRA_TOKEN || '';
+const CORREO_COPIA_TIENDA = process.env.ALEGRA_COPIA_CORREO || 'chemasport__er@outlook.com'; // 📧 la tienda recibe copia de cada factura
 const alegraAuth = () => Buffer.from(`${ALEGRA_EMAIL}:${ALEGRA_TOKEN}`).toString('base64');
 let cacheImpuestoExentoId = null;
 
@@ -326,7 +327,7 @@ export async function facturarOrden(ordenId, { forzar = false, tipo } = {}) {
     }
     let correoEnviado = false;
     if (orden.cliente?.correo && inv.id) {
-      const em = await alegra(`/invoices/${inv.id}/email`, { method: 'POST', body: { emails: [orden.cliente.correo], sendCopyToUser: true } }).catch(() => ({ ok: false }));
+      const em = await alegra(`/invoices/${inv.id}/email`, { method: 'POST', body: { emails: [...new Set([orden.cliente.correo, CORREO_COPIA_TIENDA].filter(Boolean).map(c => String(c).trim().toLowerCase()))], sendCopyToUser: false } }).catch(() => ({ ok: false }));
       correoEnviado = em.ok;
     }
 
