@@ -18,7 +18,7 @@ import Product from '../models/Product.js';
 import OrdenWeb, { siguienteNumeroOrdenWeb } from '../models/OrdenWeb.js';
 import { costoEnvio } from '../utils/coberturaMensajero.js';
 import { tilopayConfigurado, crearPago, ISO_PROVINCIA } from '../utils/tilopay.js';
-import { confirmarPago, rebajarStockOrden, facturarOrden, generarGuiaOrden } from '../utils/ordenesWeb.js';
+import { confirmarPago, rebajarStockOrden, facturarOrden, generarGuiaOrden, enviarAvisoVenta } from '../utils/ordenesWeb.js';
 import Reserva from '../models/Reserva.js';
 import { apartadas, emitirApartadas, MINUTOS_APARTADO, MINUTOS_POR_EXTRA, MINUTOS_MAX_APARTADO, MINUTOS_PAGO } from '../utils/reservas.js';
 import { ajustarStockPorUbicacion } from './tiendaRoutes.js';
@@ -620,6 +620,7 @@ const resumenOrden = (o) => ({
   stock: o.stock,
   factura: o.factura,
   guia: o.guia,
+  aviso: o.aviso,
 });
 
 // GET /api/checkout/admin/ordenes?estado=pagada|pendiente&desde=YYYY-MM-DD&hasta=YYYY-MM-DD&q=texto&page=1
@@ -736,6 +737,20 @@ router.post('/admin/ordenes/:id/verificar', requireVentasWeb, async (req, res) =
   } catch (error) {
     console.error('❌ Verificando orden web:', error.message);
     res.status(502).json({ error: 'No se pudo consultar a Tilopay.' });
+  }
+});
+
+// POST /api/checkout/admin/ordenes/:id/aviso → reenvía el correo de aviso de venta a la tienda
+router.post('/admin/ordenes/:id/aviso', requireVentasWeb, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'ID inválido.' });
+    const orden = await OrdenWeb.findById(req.params.id).lean();
+    if (!orden) return res.status(404).json({ error: 'Orden no encontrada.' });
+    if (orden.estado !== 'pagada') return res.status(400).json({ error: 'La orden no está pagada.' });
+    res.json(resumenOrden(await enviarAvisoVenta(orden._id)));
+  } catch (error) {
+    console.error('❌ Reenviando aviso de venta:', error.message);
+    res.status(500).json({ error: 'No se pudo reenviar el aviso.' });
   }
 });
 

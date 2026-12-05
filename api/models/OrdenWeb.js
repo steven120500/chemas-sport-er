@@ -93,6 +93,14 @@ const ordenWebSchema = new mongoose.Schema(
       correoEnviado: Boolean, // guía de Correos mandada al correo del cliente
       correoError: String,
     },
+    // ✉️ Aviso de la venta al correo de la tienda (AVISO_VENTAS_CORREO) → 4º punto del panel
+    aviso: {
+      estado: { type: String, enum: ['enviando', 'enviado', 'error'] },
+      para: String,
+      id: String, // id del proveedor (Resend) para rastrearlo en su panel
+      error: String,
+      at: Date,
+    },
   },
   { timestamps: true }
 );

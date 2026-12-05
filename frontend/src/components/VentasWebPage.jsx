@@ -287,6 +287,8 @@ export default function VentasWebPage({ isSuperUser, puedeVer = isSuperUser }) {
         json.guia?.estado === "lista"
           ? toastHOT.success(`Guía ${json.guia.numero} lista${json.guia.correoEnviado ? " y enviada al cliente" : ""}`)
           : toastHOT.error(json.guia?.error || "No se pudo generar la guía");
+      } else if (tipo === "aviso") {
+        json.aviso?.estado === "enviado" ? toastHOT.success(`Aviso enviado a ${json.aviso.para}`) : toastHOT.error(json.aviso?.error || "No se pudo enviar el aviso");
       } else if (tipo === "facturar") {
         json.factura?.estado === "lista" ? toastHOT.success(`Facturada: ${json.factura.consecutivo}`) : toastHOT.error(json.factura?.error || "No se pudo facturar");
       } else {
@@ -445,6 +447,11 @@ export default function VentasWebPage({ isSuperUser, puedeVer = isSuperUser }) {
                           {o.entrega?.tipo !== "retiro" && (
                             <span className={`vw-dot is-${o.guia?.numero ? "ok" : o.guia?.estado === "error" ? "bad" : "wait"}`} title="Guía" />
                           )}
+                          {/* ✉️ Aviso de la venta al correo de la tienda (gris = venta vieja, de antes de anotarlo) */}
+                          <span
+                            className={`vw-dot is-${o.aviso?.estado === "enviado" ? "ok" : o.aviso?.estado === "error" ? "bad" : o.aviso?.estado ? "wait" : "none"}`}
+                            title={o.aviso?.estado === "enviado" ? `Aviso enviado a ${o.aviso.para}` : o.aviso?.estado === "error" ? `Aviso por correo falló: ${o.aviso.error}` : o.aviso?.estado ? "Enviando aviso…" : "Aviso por correo: sin dato"}
+                          />
                         </div>
                       )}
                       <FaChevronDown className={`vw-chev ${abiertaEsta ? "is-open" : ""}`} />
@@ -602,6 +609,17 @@ export default function VentasWebPage({ isSuperUser, puedeVer = isSuperUser }) {
                               <button type="button" className="vw-btn" disabled={accion === o._id} onClick={() => setFacturarDe(o)}>
                                 <FaFileInvoice />
                                 {accion === o._id ? "Facturando…" : o.factura?.estado === "error" ? "Reintentar factura" : "Facturar en Alegra"}
+                              </button>
+                            )}
+                            {o.estado === "pagada" && (
+                              <button
+                                type="button"
+                                className="vw-btn"
+                                disabled={accion === o._id}
+                                onClick={() => ejecutar(o, "aviso")}
+                                title={o.aviso?.estado === "error" ? o.aviso.error : o.aviso?.para ? `Último: ${o.aviso.para}${o.aviso.id ? ` · id ${o.aviso.id}` : ""}` : "Mandar el aviso de la venta al correo de la tienda"}
+                              >
+                                <FaRegEnvelope /> {o.aviso?.estado === "enviado" ? "Reenviar aviso" : o.aviso?.estado === "error" ? "Reintentar aviso" : "Enviar aviso"}
                               </button>
                             )}
                             {isSuperUser && (

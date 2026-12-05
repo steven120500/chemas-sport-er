@@ -103,13 +103,31 @@ export function facturarYGuia(ordenId) {
     .catch((e) => console.error('❌ Guía orden web:', e.message));
 }
 
-/* ✉️ Aviso de venta al correo de la tienda (AVISO_VENTAS_CORREO). Nunca frena el flujo del pago. */
+/* ✉️ Aviso de venta al correo de la tienda (AVISO_VENTAS_CORREO). Nunca frena el flujo del pago.
+   El resultado queda en `orden.aviso` (4º punto del panel) para saber si salió o por qué no. */
 function avisarVenta(orden) {
-  if (!correoConfigurado() || !CORREO_AVISO_VENTAS) return;
-  const c = correoAvisoVenta(orden.toObject ? orden.toObject() : orden);
-  enviarCorreo({ para: CORREO_AVISO_VENTAS, asunto: c.asunto, texto: c.texto, html: c.html })
-    .then(() => console.log(`✉️ Aviso de venta ${orden.orderNumber} enviado`))
-    .catch((e) => console.warn(`⚠️ No se pudo mandar el aviso de venta ${orden.orderNumber}:`, e.message));
+  enviarAvisoVenta(orden._id).catch((e) => console.warn('⚠️ Aviso de venta:', e.message));
+}
+
+/** Manda (o reenvía desde el panel) el aviso de venta y anota el resultado en la orden */
+export async function enviarAvisoVenta(ordenId) {
+  const orden = await OrdenWeb.findById(ordenId).lean();
+  if (!orden) return null;
+  const para = CORREO_AVISO_VENTAS;
+  try {
+    if (!correoConfigurado()) throw new Error('El envío de correos no está configurado (SMTP)');
+    if (!para) throw new Error('Falta AVISO_VENTAS_CORREO');
+    await OrdenWeb.updateOne({ _id: ordenId }, { aviso: { estado: 'enviando', para, at: new Date() } });
+    const c = correoAvisoVenta(orden);
+    const r = await enviarCorreo({ para, asunto: c.asunto, texto: c.texto, html: c.html });
+    const id = String(r?.response || '').replace(/^250\s*/, '').trim() || r?.messageId || '';
+    await OrdenWeb.updateOne({ _id: ordenId }, { aviso: { estado: 'enviado', para, id, error: '', at: new Date() } });
+    console.log(`✉️ Aviso de venta ${orden.orderNumber} enviado a ${para} (${id})`);
+  } catch (e) {
+    await OrdenWeb.updateOne({ _id: ordenId }, { aviso: { estado: 'error', para, error: e.message, at: new Date() } });
+    console.warn(`⚠️ No se pudo mandar el aviso de venta ${orden.orderNumber}:`, e.message);
+  }
+  return OrdenWeb.findById(ordenId).lean();
 }
 
 /* ========================================================

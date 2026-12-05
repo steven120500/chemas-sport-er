@@ -4484,6 +4484,7 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 .vw-dot.is-ok { background: #16a34a; }
 .vw-dot.is-bad { background: #dc2626; }
 .vw-dot.is-wait { background: #f59e0b; }
+.vw-dot.is-none { background: #d4d4d8; }
 .vw-chev { width: 11px; height: 11px; color: #a1a1aa; transition: transform 0.2s; }
 .vw-chev.is-open { transform: rotate(180deg); }
 
