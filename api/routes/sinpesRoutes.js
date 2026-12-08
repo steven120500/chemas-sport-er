@@ -1,21 +1,17 @@
 // routes/sinpesRoutes.js
 // 💸 /api/sinpes — Validación de SINPEs (correos de BCR en la carpeta "SINPES BCR" de Outlook).
-// Ver: súper usuario y perfil tienda (como /ventas-web). Conectar/desconectar Outlook: solo súper usuario.
+// Ver: cualquier usuario con sesión. Conectar/desconectar Outlook: solo súper usuario.
 import express from 'express';
 import Sinpe, { OutlookCuenta } from '../models/Sinpe.js';
-import { requireSuper, escapeRegex } from '../middleware/auth.js';
+import { requireAuth, requireSuper, escapeRegex } from '../middleware/auth.js';
 import {
   outlookConfigurado, iniciarConexion, estadoConexion, desconectar, sincronizarSinpes,
 } from '../utils/sinpesOutlook.js';
 
 const router = express.Router();
 
-const requireSinpes = (req, res, next) => {
-  if (!req.user?.id) return res.status(401).json({ error: 'Necesitás iniciar sesión.', code: 'AUTH_REQUIRED' });
-  const u = req.user;
-  if (u.isSuperUser || (u.roles || []).includes('tienda') || (u.roles || []).includes('sinpes') || String(u.name || '').toLowerCase().includes('tienda')) return next();
-  return res.status(403).json({ error: 'No tenés permisos para esta acción.', code: 'FORBIDDEN' });
-};
+// 👥 Lo ven todos los que trabajan (cualquier sesión iniciada)
+const requireSinpes = requireAuth;
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const POR_PAGINA = 50;
