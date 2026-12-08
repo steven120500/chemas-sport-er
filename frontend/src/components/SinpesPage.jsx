@@ -151,6 +151,18 @@ export default function SinpesPage({ isSuperUser, puedeVer = isSuperUser }) {
           </div>
         )}
 
+        {/* ---- 🚨 Llegó un correo que parecía SINPE pero no lo mandó BCR (últimos 2 días) ---- */}
+        {estado?.ultimoRechazo && estado.ultimoRechazoAt && Date.now() - new Date(estado.ultimoRechazoAt).getTime() < 2 * 86400000 && (
+          <div className="sp-connect sp-fraude">
+            <div className="sp-connect-ico"><FaExclamationTriangle /></div>
+            <div className="sp-connect-body">
+              <strong>Correo de SINPE falso descartado</strong>
+              <p>Llegó {haceRato(estado.ultimoRechazoAt)} un correo que parecía de BCR pero no lo mandó BCR, así que no aparece en la lista. Si alguien dice que pagó con ese SINPE, <b>no entregar nada</b>.</p>
+              <p className="sp-err">{estado.ultimoRechazo}</p>
+            </div>
+          </div>
+        )}
+
         {/* ---- Buscador ---- */}
         <label className="vw-search sp-search">
           <FaSearch />

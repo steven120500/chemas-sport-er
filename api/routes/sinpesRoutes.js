@@ -24,6 +24,8 @@ router.get('/estado', requireSinpes, async (_req, res) => {
       cuenta: cuentaCorreo(),
       ultimoSync: e?.ultimoSync || null,
       ultimoError: e?.ultimoError || '',
+      ultimoRechazo: e?.ultimoRechazo || '',      // 🚨 último correo falso descartado (no lo mandó BCR)
+      ultimoRechazoAt: e?.ultimoRechazoAt || null,
     });
   } catch {
     res.status(500).json({ error: 'No se pudo leer el estado del correo' });

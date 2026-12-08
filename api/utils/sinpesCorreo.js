@@ -6,7 +6,10 @@
 //   SINPES_GMAIL_PASS   → contraseña de aplicación de ese Gmail (myaccount.google.com/apppasswords)
 //   SINPES_GMAIL_CARPETA (opcional) → leer solo esa etiqueta. Sin ella se buscan los correos de
 //     bancobcr.com en "Todos" (All Mail): funciona sin filtros ni etiquetas en Gmail.
+//   SINPES_DOMINIOS (opcional, "bancobcr.com") → dominios de BCR aceptados como remitente, separados por coma.
 // (Outlook.com no deja leer por IMAP con contraseña y Azure no deja registrar apps a cuentas personales.)
+// 🔒 Solo se guardan los correos que de verdad mandó BCR: remitente exacto de bancobcr.com Y firma
+//    DKIM/DMARC aprobada según la revisión que hace Gmail al recibirlo (ver verificarRemitenteBcr).
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import Sinpe, { SinpesEstado } from '../models/Sinpe.js';
@@ -28,6 +31,49 @@ const htmlATexto = (html) => String(html || '')
   .replace(/<[^>]+>/g, ' ')
   .replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n))
   .replace(/[ \t]+/g, ' ');
+
+/* ===================== 🔒 ¿De verdad lo mandó BCR? ===================== */
+const dominiosBcr = () => (process.env.SINPES_DOMINIOS || 'bancobcr.com')
+  .split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
+// "bancobcr.com" o un subdominio real ("x.bancobcr.com"); NO "bancobcr.com.estafa.net" ni "falsobancobcr.com"
+const esDominioBcr = (d) => {
+  const dom = String(d || '').toLowerCase().trim().replace(/^.*@/, '').replace(/[>.]+$/, '');
+  return Boolean(dom) && dominiosBcr().some((b) => dom === b || dom.endsWith(`.${b}`));
+};
+
+/** Encabezados crudos del correo, en orden y "desdoblados" (las líneas que siguen con espacio se pegan). */
+function encabezadosCrudos(source) {
+  const raw = Buffer.isBuffer(source) ? source.toString('latin1') : String(source || '');
+  const fin = raw.search(/\r?\n\r?\n/);
+  return (fin === -1 ? raw : raw.slice(0, fin)).replace(/\r?\n[ \t]+/g, ' ').split(/\r?\n/);
+}
+
+/**
+ * Revisa que el correo lo haya mandado BCR de verdad:
+ *  1. El remitente (From) es exactamente de bancobcr.com (o subdominio).
+ *  2. El PRIMER encabezado Authentication-Results es el de Gmail (mx.google.com). Gmail lo pone arriba de
+ *     todo al recibir; cualquier otro que venga más abajo lo pudo escribir el que mandó el correo → se ignora.
+ *  3. En esa revisión de Gmail: dmarc=pass con header.from de BCR, o dkim=pass firmado por un dominio de BCR.
+ * Devuelve { ok, motivo }.
+ */
+export function verificarRemitenteBcr(source, from) {
+  const correo = String(from?.value?.[0]?.address || '').toLowerCase().trim();
+  if (!esDominioBcr(correo.split('@')[1])) return { ok: false, motivo: `remitente ${correo || 'desconocido'} no es de BCR` };
+
+  const auth = encabezadosCrudos(source).find((l) => /^authentication-results:/i.test(l));
+  if (!auth) return { ok: false, motivo: 'no trae la revisión de Gmail (Authentication-Results)' };
+  const valor = auth.replace(/^authentication-results:\s*/i, '');
+  if (!/^mx\.google\.com\s*;/i.test(valor)) return { ok: false, motivo: 'la revisión de firma no es de Gmail' };
+
+  const firmado = valor.split(';').slice(1).map((p) => p.trim()).some((p) => {
+    const dmarc = p.match(/^dmarc=pass\b.*?\bheader\.from=([^\s;]+)/i);
+    if (dmarc) return esDominioBcr(dmarc[1]);
+    const dkim = p.match(/^dkim=pass\b.*?\bheader\.[id]=([^\s;]+)/i);
+    if (dkim) return esDominioBcr(dkim[1]);
+    return false;
+  });
+  return firmado ? { ok: true, motivo: '' } : { ok: false, motivo: 'no viene firmado por BCR (DKIM/DMARC)' };
+}
 
 /* ===================== 🧾 Lectura del correo ===================== */
 const limpiar = (s) => String(s || '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -112,13 +158,17 @@ export function sincronizarSinpes({ todo = false } = {}) {
       const todos = carpetas.find((m) => m.specialUse === '\\All');
       const buzon = etiqueta?.path || todos?.path || 'INBOX';
       const soloBcr = !etiqueta;
+      // 🔒 SINPE guardados por código viejo (sin el campo verificado): se vuelven a leer los 8 días y se reemplazan.
+      //    Los recuperados a mano llevan verificado: false explícito y NO se tocan (no están en este Gmail).
+      const hayViejos = Boolean(await Sinpe.exists({ verificado: { $exists: false } }));
       const lock = await client.getMailboxLock(buzon);
       let nuevos = 0;
+      let rechazo = null;
       try {
         // Solo lo reciente (con 2 días de colchón); la primera vez, toda la etiqueta
         // (nunca más atrás que la retención, para no revivir los que ya se borraron)
         const limite = limiteRetencion();
-        const desde = !todo && estado?.ultimoSync ? new Date(new Date(estado.ultimoSync).getTime() - 2 * 86400000) : limite;
+        const desde = !todo && !hayViejos && estado?.ultimoSync ? new Date(new Date(estado.ultimoSync).getTime() - 2 * 86400000) : limite;
         const busqueda = { since: desde > limite ? desde : limite };
         if (soloBcr) busqueda.from = 'bancobcr.com';
         const ops = [];
@@ -128,14 +178,28 @@ export function sincronizarSinpes({ todo = false } = {}) {
             const texto = mail.text || htmlATexto(mail.html);
             const s = leerCorreoSinpe(texto, msg.internalDate || mail.date);
             if (!s || s.fecha < limite) continue;
+            // 🔒 Parece SINPE: ¿lo mandó BCR de verdad? (siempre, con o sin SINPES_GMAIL_CARPETA)
+            const v = verificarRemitenteBcr(msg.source, mail.from);
+            if (!v.ok) {
+              const recibido = msg.internalDate || mail.date || new Date();
+              const texto = `Ref. ${s.referencia} · ₡${Number(s.monto).toLocaleString('de-DE')} · ${s.nombre || 'sin nombre'} — ${v.motivo}`;
+              console.warn(`🚨 SINPEs: correo descartado (no lo mandó BCR): ${texto} · From: ${mail.from?.text || '?'}`);
+              if (!rechazo || recibido > rechazo.at) rechazo = { texto, at: new Date(recibido) };
+              continue;
+            }
             ops.push({
               updateOne: {
                 filter: { referencia: s.referencia },
-                update: { $setOnInsert: { ...s, correoId: String(mail.messageId || msg.uid) } }, // 👈 nunca pisa lo guardado
+                update: { $setOnInsert: { ...s, verificado: true, correoId: String(mail.messageId || msg.uid) } }, // 👈 nunca pisa lo guardado
                 upsert: true,
               },
             });
           } catch { /* correo raro: se salta */ }
+        }
+        // 🔒 Ya se leyó todo bien: ahora sí se borran los guardados sin verificar (antes de volver a meterlos)
+        if (hayViejos) {
+          const r = await Sinpe.deleteMany({ verificado: { $exists: false } });
+          if (r.deletedCount) console.log(`🔒 SINPEs: ${r.deletedCount} SINPE(s) sin verificar reemplazado(s) por la lectura con revisión de firma`);
         }
         if (ops.length) {
           const res = await Sinpe.bulkWrite(ops, { ordered: false });
@@ -146,7 +210,12 @@ export function sincronizarSinpes({ todo = false } = {}) {
       }
       await client.logout().catch(() => {});
       await borrarViejos();
-      await SinpesEstado.updateOne({ clave: 'sinpes' }, { ultimoSync: new Date(), ultimoError: '' }, { upsert: true });
+      const cambios = { ultimoSync: new Date(), ultimoError: '' };
+      if (rechazo && (!estado?.ultimoRechazoAt || rechazo.at > new Date(estado.ultimoRechazoAt))) {
+        cambios.ultimoRechazo = rechazo.texto;
+        cambios.ultimoRechazoAt = rechazo.at; // 👈 fecha del correo, no de la lectura (se relee 2 días)
+      }
+      await SinpesEstado.updateOne({ clave: 'sinpes' }, cambios, { upsert: true });
       if (nuevos) console.log(`💸 SINPEs: ${nuevos} nuevo(s) desde Gmail`);
       return { nuevos, conectado: true };
     } catch (err) {

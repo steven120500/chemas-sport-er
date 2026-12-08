@@ -4874,6 +4874,9 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 .sp-connect-body code { padding: 1px 6px; border-radius: 6px; background: #f4f4f5; font-size: 12px; }
 .sp-err { display: flex; align-items: flex-start; gap: 6px; color: #b91c1c; font-weight: 700; }
 .sp-err svg { flex: none; margin-top: 3px; }
+.sp-fraude { border: 1.5px solid #fecaca; background: #fef2f2; }
+.sp-fraude .sp-connect-ico { background: #b91c1c; }
+.sp-fraude .sp-err { word-break: break-word; }
 .sp-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sp-code { padding: 8px 14px; border-radius: 12px; background: #000; color: #fff; font: 900 22px/1 ui-monospace, Menlo, monospace; letter-spacing: .18em; }
 .sp-wait { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: #71717a; }
