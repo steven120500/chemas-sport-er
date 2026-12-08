@@ -1,10 +1,11 @@
 // utils/sinpesCorreo.js
 // 💸 Lee los SINPE de BCR ("SINPEMOVIL - Notificación de transacción realizada", BCR Mensajero) y los guarda en Sinpe.
-// Outlook (chemasport__er@outlook.com) los REENVÍA a un Gmail, donde caen con la etiqueta "sinpes";
-// el backend lee esa etiqueta por IMAP con una contraseña de aplicación de Google.
-//   SINPES_GMAIL_USER   → el Gmail que recibe los reenvíos
+// BCR manda las notificaciones DIRECTO a un Gmail (desde dic-2026: guiaschemasporter@gmail.com) y el
+// backend las lee por IMAP con una contraseña de aplicación de Google.
+//   SINPES_GMAIL_USER   → el Gmail que recibe los correos de BCR
 //   SINPES_GMAIL_PASS   → contraseña de aplicación de ese Gmail (myaccount.google.com/apppasswords)
-//   SINPES_GMAIL_CARPETA (opcional, "sinpes") → la etiqueta de Gmail
+//   SINPES_GMAIL_CARPETA (opcional) → leer solo esa etiqueta. Sin ella se buscan los correos de
+//     bancobcr.com en "Todos" (All Mail): funciona sin filtros ni etiquetas en Gmail.
 // (Outlook.com no deja leer por IMAP con contraseña y Azure no deja registrar apps a cuentas personales.)
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
@@ -17,7 +18,7 @@ export const diasRetencion = () => {
   return Number.isFinite(n) && n >= 1 ? n : 8;
 };
 const limiteRetencion = () => new Date(Date.now() - diasRetencion() * 86400000);
-const CARPETA = () => process.env.SINPES_GMAIL_CARPETA || 'sinpes';
+const CARPETA = () => (process.env.SINPES_GMAIL_CARPETA || '').trim();
 
 export const correoConfigurado = () => Boolean(process.env.SINPES_GMAIL_USER && process.env.SINPES_GMAIL_PASS);
 export const cuentaCorreo = () => process.env.SINPES_GMAIL_USER || '';
@@ -105,7 +106,13 @@ export function sincronizarSinpes({ todo = false } = {}) {
     client.on('error', () => {}); // 👈 que un corte de conexión no tumbe el servidor
     try {
       await client.connect();
-      const lock = await client.getMailboxLock(CARPETA());
+      // 📂 "Todos" (All Mail) filtrando por remitente de BCR; o la etiqueta de SINPES_GMAIL_CARPETA si la pusieron
+      const carpetas = await client.list();
+      const etiqueta = CARPETA() && carpetas.find((m) => m.path.toLowerCase() === CARPETA().toLowerCase());
+      const todos = carpetas.find((m) => m.specialUse === '\\All');
+      const buzon = etiqueta?.path || todos?.path || 'INBOX';
+      const soloBcr = !etiqueta;
+      const lock = await client.getMailboxLock(buzon);
       let nuevos = 0;
       try {
         // Solo lo reciente (con 2 días de colchón); la primera vez, toda la etiqueta
@@ -113,6 +120,7 @@ export function sincronizarSinpes({ todo = false } = {}) {
         const limite = limiteRetencion();
         const desde = !todo && estado?.ultimoSync ? new Date(new Date(estado.ultimoSync).getTime() - 2 * 86400000) : limite;
         const busqueda = { since: desde > limite ? desde : limite };
+        if (soloBcr) busqueda.from = 'bancobcr.com';
         const ops = [];
         for await (const msg of client.fetch(busqueda, { uid: true, source: true, internalDate: true }, { uid: true })) {
           try {
@@ -145,9 +153,7 @@ export function sincronizarSinpes({ todo = false } = {}) {
       client.close?.();
       const msg = err?.authenticationFailed || /auth/i.test(err?.responseText || '')
         ? 'Gmail rechazó la contraseña de aplicación (SINPES_GMAIL_PASS).'
-        : err?.mailboxMissing || /nonexistent|doesn't exist/i.test(err?.responseText || '')
-          ? `No encontré la etiqueta "${CARPETA()}" en Gmail.`
-          : (err?.responseText || err?.message || 'Error leyendo Gmail');
+        : (err?.responseText || err?.message || 'Error leyendo Gmail');
       await SinpesEstado.updateOne({ clave: 'sinpes' }, { ultimoError: msg }, { upsert: true }).catch(() => {});
       console.error('💸 SINPEs: error sincronizando:', msg);
       throw new Error(msg);

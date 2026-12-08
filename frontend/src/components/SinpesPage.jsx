@@ -6,7 +6,7 @@ import {
 } from "react-icons/fa";
 
 // 💸 /sinpes — Validación de SINPEs: los correos de BCR ("SINPEMOVIL - Notificación de transacción")
-// que Outlook reenvía a un Gmail (etiqueta "sinpes"), para saber si un pago llegó.
+// que BCR manda directo a un Gmail (etiqueta "sinpes"), para saber si un pago llegó.
 // ⚠️ Estilos en index.css (sección "SINPES", clases sp-*; reutiliza vw-* de Ventas web). Datos: /api/sinpes.
 
 const API_BASE = "https://chemas-sport-er-backend.onrender.com";
@@ -143,7 +143,7 @@ export default function SinpesPage({ isSuperUser, puedeVer = isSuperUser }) {
             <div className="sp-connect-body">
               <strong>{!estado.configurado ? "Falta conectar el correo" : "No se pudo leer el correo"}</strong>
               {!estado.configurado ? (
-                <p>En Render → Environment faltan <code>SINPES_GMAIL_USER</code> y <code>SINPES_GMAIL_PASS</code> (el Gmail donde Outlook reenvía los SINPE, etiqueta “sinpes”).</p>
+                <p>En Render → Environment faltan <code>SINPES_GMAIL_USER</code> y <code>SINPES_GMAIL_PASS</code> (el Gmail donde BCR manda los SINPE).</p>
               ) : (
                 <p className="sp-err"><FaExclamationTriangle /> {estado.ultimoError}</p>
               )}
@@ -233,7 +233,7 @@ export default function SinpesPage({ isSuperUser, puedeVer = isSuperUser }) {
 
         {estado?.configurado && (
           <div className="sp-foot">
-            <span><FaEnvelope /> SINPE de BCR reenviados a {estado.cuenta} · etiqueta “sinpes”</span>
+            <span><FaEnvelope /> SINPE de BCR que llegan a {estado.cuenta}</span>
           </div>
         )}
       </div>
