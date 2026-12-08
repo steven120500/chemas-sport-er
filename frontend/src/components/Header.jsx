@@ -175,7 +175,11 @@ export default function Header({
   const esAdminTienda = isSuperUser || esSoloUsuarioTienda;
   const displayName = user?.firstName || user?.username || user?.name;
 
-  const menu = user
+  // 💸 Usuario "solo SINPEs": en el menú solo sale la Validación de SINPEs
+  const soloSinpes = !isSuperUser && Boolean(user?.roles?.includes("solo_sinpes"));
+  const menu = user && soloSinpes
+    ? [{ key: "sinpes", icon: FaMoneyCheckAlt, label: "Validación de SINPEs", onClick: () => navigate("/sinpes"), featured: true }]
+    : user
     ? [
         esAdminTienda && { key: "tienda", icon: FaStore, label: "Tienda física", onClick: () => navigate("/tienda"), featured: true },
         esAdminTienda && { key: "ventas-web", icon: FaCashRegister, label: "Ventas web", onClick: () => navigate("/ventas-web"), featured: true },

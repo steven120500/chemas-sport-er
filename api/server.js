@@ -103,6 +103,16 @@ await connectDB();
 
 app.use(attachUser);
 
+// 💸 Usuario "solo SINPEs" (rol solo_sinpes): únicamente la Validación de SINPEs; el catálogo lo ve como público
+app.use((req, res, next) => {
+  const u = req.user;
+  if (!u || u.isSuperUser || !(u.roles || []).includes('solo_sinpes')) return next();
+  if (req.path.startsWith('/api/sinpes') || req.path.startsWith('/api/auth/login')) return next();
+  if (req.method === 'GET' && !req.path.startsWith('/api/')) return next();
+  if (req.method === 'GET' && req.path.startsWith('/api/products')) { req.user = undefined; return next(); }
+  return res.status(403).json({ error: 'Este usuario solo puede ver la Validación de SINPEs.', code: 'FORBIDDEN' });
+});
+
 /* -------- rutas -------- */
 app.use('/api/auth', authRoutes);
 app.use('/api', pdfRoutes);

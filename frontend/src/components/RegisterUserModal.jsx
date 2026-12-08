@@ -17,6 +17,7 @@ export default function RegisterUserModal({ onClose }) {
     edit: false,
     delete: false,
     history: false,
+    solo_sinpes: false,
   });
 
   async function handleSubmit(e) {
@@ -60,6 +61,7 @@ export default function RegisterUserModal({ onClose }) {
     edit: "Editar productos",
     delete: "Eliminar productos",
     history: "Ver historial",
+    solo_sinpes: "Solo Validación de SINPEs",
   };
 
   const roleHints = {
@@ -67,6 +69,7 @@ export default function RegisterUserModal({ onClose }) {
     edit: "Cambiar precios, fotos e inventario",
     delete: "Borrar productos del catálogo",
     history: "Consultar la bitácora de acciones",
+    solo_sinpes: "Únicamente ve los SINPE que llegaron (nada más del sistema)",
   };
 
   return (
@@ -128,7 +131,7 @@ export default function RegisterUserModal({ onClose }) {
         {/* 🔥 PERMISOS 🔥 */}
         <div className="md-section">
           <span className="md-section-title">Permisos</span>
-          {["add", "edit", "delete", "history"].map((perm) => (
+          {["add", "edit", "delete", "history", "solo_sinpes"].map((perm) => (
             <label key={perm} className="md-switch">
               <span className="md-switch-text">
                 <b>{roleLabels[perm]}</b>
@@ -137,7 +140,12 @@ export default function RegisterUserModal({ onClose }) {
               <input
                 type="checkbox"
                 checked={roles[perm]}
-                onChange={() => setRoles((prev) => ({ ...prev, [perm]: !prev[perm] }))}
+                onChange={() => setRoles((prev) => {
+                  const on = !prev[perm];
+                  // 💸 "Solo SINPEs" va sola: al prenderla se apagan las demás y al prender otra se apaga ella
+                  if (perm === "solo_sinpes" && on) return { add: false, edit: false, delete: false, history: false, solo_sinpes: true };
+                  return { ...prev, [perm]: on, ...(perm !== "solo_sinpes" && on ? { solo_sinpes: false } : {}) };
+                })}
               />
               <span className="md-track" />
             </label>

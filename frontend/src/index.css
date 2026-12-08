@@ -4887,6 +4887,16 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 
 .sp-search { height: 54px; border-radius: 16px; }
 .sp-search input { font-size: 16px; font-weight: 600; }
+.sp-page .vw-filters { flex-direction: row; }
+.sp-page .vw-filters .vw-seg { flex: 1; }
+/* 🗓️ Calendario para escoger uno de los 8 días */
+.sp-date { position: relative; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.05); color: #71717a; cursor: pointer; }
+.sp-date svg { flex: none; width: 13px; height: 13px; }
+.sp-date input { border: 0; outline: none; background: transparent; font-size: 13px; font-weight: 800; color: inherit; cursor: pointer; min-width: 0; width: 130px; }
+.sp-date.is-active { background: #000; color: #fff; }
+.sp-date.is-active input { color: #fff; color-scheme: dark; }
+.sp-scope { margin: -4px 2px 0; font-size: 12px; font-weight: 600; color: #71717a; }
+.sp-scope b { color: #000; font-weight: 800; }
 .sp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sp-kpi-free strong { color: #15803d; }
 .sp-empty-hint { font-size: 12px; font-weight: 600; color: #a1a1aa; text-align: center; }
@@ -4921,7 +4931,10 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 .sp-page .sp-ref svg { flex: none; width: 10px; height: 10px; }
 .sp-page .sp-ref:hover { transform: none; border: 0; color: #000; background: #e4e4e7; }
 .sp-use { grid-area: use; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; }
-.sp-use small { font-size: 10px; font-weight: 800; color: #71717a; text-transform: uppercase; letter-spacing: .04em; }
+.sp-use small { font-size: 10px; font-weight: 800; color: #15803d; text-transform: uppercase; letter-spacing: .04em; }
+/* ✅ Check automático "Llegó" */
+.sp-ok { width: 30px; height: 30px; border-radius: 9999px; background: #16a34a; color: #fff; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 4px 10px -4px rgba(22,163,74,.6); }
+.sp-ok svg { width: 13px; height: 13px; }
 .sp-right { text-align: right; }
 .sp-center { text-align: center; }
 
@@ -4936,9 +4949,6 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 }
 @media (min-width: 900px) {
   .sp-page .vw-wrap { max-width: 1180px; }
-  .sp-page .vw-filters { flex-direction: row; }
-  .sp-page .vw-filters .vw-seg:first-child { flex: 2; }
-  .sp-page .vw-filters .vw-seg:last-child { flex: 1; }
   .sp-table { gap: 0; border-radius: 20px; background: #fff; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,0.05), 0 10px 30px -24px rgba(0,0,0,0.4); }
   .sp-row, .sp-row-head {
     grid-template-columns: 92px minmax(170px, 1.3fr) minmax(130px, 1fr) minmax(140px, 1.3fr) 120px 200px 70px; grid-template-areas: none;

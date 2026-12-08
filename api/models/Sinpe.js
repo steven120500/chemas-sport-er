@@ -13,12 +13,6 @@ const sinpeSchema = new mongoose.Schema({
   banco: { type: String, default: '' },                        // Entidad origen
   monto: { type: Number, default: 0 },
   motivo: { type: String, default: '' },
-  // ✅ "Ya lo usé": para que el mismo comprobante no se cobre dos veces
-  usado: {
-    por: { type: String, default: '' },
-    at: { type: Date, default: null },
-    nota: { type: String, default: '' },
-  },
 }, { timestamps: true });
 
 export default mongoose.models.Sinpe || mongoose.model('Sinpe', sinpeSchema);

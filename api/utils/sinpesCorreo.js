@@ -11,6 +11,12 @@ import { simpleParser } from 'mailparser';
 import Sinpe, { SinpesEstado } from '../models/Sinpe.js';
 
 const MIN_SYNC = 3; // cada cuántos minutos se revisa el correo
+// 🧹 Solo se guardan los SINPE de los últimos N días (por defecto 8): los viejos se borran solos y no se vuelven a leer
+export const diasRetencion = () => {
+  const n = parseInt(process.env.SINPES_RETENCION_DIAS || '8', 10);
+  return Number.isFinite(n) && n >= 1 ? n : 8;
+};
+const limiteRetencion = () => new Date(Date.now() - diasRetencion() * 86400000);
 const CARPETA = () => process.env.SINPES_GMAIL_CARPETA || 'sinpes';
 
 export const correoConfigurado = () => Boolean(process.env.SINPES_GMAIL_USER && process.env.SINPES_GMAIL_PASS);
@@ -70,6 +76,16 @@ export function leerCorreoSinpe(texto, recibido) {
   };
 }
 
+/* ===================== 🧹 Borrado automático ===================== */
+export async function borrarViejos() {
+  try {
+    const r = await Sinpe.deleteMany({ fecha: { $lt: limiteRetencion() } });
+    if (r.deletedCount) console.log(`🧹 SINPEs: ${r.deletedCount} SINPE(s) de hace más de ${diasRetencion()} días borrado(s)`);
+  } catch (err) {
+    console.error('🧹 SINPEs: error borrando los viejos:', err?.message || err);
+  }
+}
+
 /* ===================== 🔄 Sincronizar ===================== */
 let sincronizando = null;
 
@@ -93,20 +109,21 @@ export function sincronizarSinpes({ todo = false } = {}) {
       let nuevos = 0;
       try {
         // Solo lo reciente (con 2 días de colchón); la primera vez, toda la etiqueta
-        const busqueda = !todo && estado?.ultimoSync
-          ? { since: new Date(new Date(estado.ultimoSync).getTime() - 2 * 86400000) }
-          : { all: true };
+        // (nunca más atrás que la retención, para no revivir los que ya se borraron)
+        const limite = limiteRetencion();
+        const desde = !todo && estado?.ultimoSync ? new Date(new Date(estado.ultimoSync).getTime() - 2 * 86400000) : limite;
+        const busqueda = { since: desde > limite ? desde : limite };
         const ops = [];
         for await (const msg of client.fetch(busqueda, { uid: true, source: true, internalDate: true }, { uid: true })) {
           try {
             const mail = await simpleParser(msg.source);
             const texto = mail.text || htmlATexto(mail.html);
             const s = leerCorreoSinpe(texto, msg.internalDate || mail.date);
-            if (!s) continue;
+            if (!s || s.fecha < limite) continue;
             ops.push({
               updateOne: {
                 filter: { referencia: s.referencia },
-                update: { $setOnInsert: { ...s, correoId: String(mail.messageId || msg.uid) } }, // 👈 nunca pisa lo guardado (ni el "usado")
+                update: { $setOnInsert: { ...s, correoId: String(mail.messageId || msg.uid) } }, // 👈 nunca pisa lo guardado
                 upsert: true,
               },
             });
@@ -120,6 +137,7 @@ export function sincronizarSinpes({ todo = false } = {}) {
         lock.release();
       }
       await client.logout().catch(() => {});
+      await borrarViejos();
       await SinpesEstado.updateOne({ clave: 'sinpes' }, { ultimoSync: new Date(), ultimoError: '' }, { upsert: true });
       if (nuevos) console.log(`💸 SINPEs: ${nuevos} nuevo(s) desde Gmail`);
       return { nuevos, conectado: true };

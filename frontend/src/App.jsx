@@ -270,12 +270,16 @@ function MainApp() {
     user?.roles?.includes("tienda")
   );
 
+  // 💸 Usuario "solo SINPEs": únicamente ve la Validación de SINPEs (el backend también lo limita)
+  const soloSinpes = !isSuperUser && Boolean(user?.roles?.includes('solo_sinpes'));
+  const soloSinpesFuera = (el) => (soloSinpes ? <Navigate to="/sinpes" replace /> : el);
+
   const canSeeHistory = isSuperUser || esSoloUsuarioTienda || user?.roles?.includes('history');
   const canAdd = user?.isSuperUser || user?.roles?.includes('add');
   const canEdit = user?.isSuperUser || user?.roles?.includes('edit');
   const canDelete = user?.isSuperUser || user?.roles?.includes('delete');
   // 📦 Vista de inventario (Todas / Tienda / Bodega 1 / Bodega 2): cualquier usuario con alguna función
-  const puedeVerInventario = isSuperUser || esSoloUsuarioTienda || (Array.isArray(user?.roles) && user.roles.length > 0);
+  const puedeVerInventario = !soloSinpes && (isSuperUser || esSoloUsuarioTienda || (Array.isArray(user?.roles) && user.roles.length > 0));
 
   const handleLogout = () => {
     setUser(null);
@@ -652,6 +656,7 @@ function MainApp() {
               localStorage.setItem('user', JSON.stringify(userData));
               setShowLogin(false);
               toast.success('Bienvenido');
+              if (!userData?.isSuperUser && userData?.roles?.includes('solo_sinpes')) navigate('/sinpes'); // 💸
             }}
             onRegisterClick={handleRegisterClick}
           />
@@ -694,7 +699,7 @@ function MainApp() {
         {/* ================= SISTEMA DE RUTAS ================= */}
         <main className="flex-1 w-full relative">
           <Routes>
-            <Route path="/history" element={<HistoryPage isSuperUser={isSuperUser} />} />
+            <Route path="/history" element={soloSinpesFuera(<HistoryPage isSuperUser={isSuperUser} />)} />
             <Route path="/producto/:id" element={
               <ProductDetailWrapper 
                 products={allProductsForCounts.length > 0 ? allProductsForCounts : products} 
@@ -708,12 +713,12 @@ function MainApp() {
               />
             } />
 
-            <Route path="/comisiones" element={<ComisionesPage isSuperUser={isSuperUser} user={user} />} />
-            <Route path="/guias" element={<GuiasPage isSuperUser={isSuperUser} user={user} />} />
-            <Route path="/tienda" element={<TiendaPage isSuperUser={isSuperUser} user={user} />} />
-            <Route path="/admin" element={<PedidosPage isSuperUser={isSuperUser} user={user} />} />
+            <Route path="/comisiones" element={soloSinpesFuera(<ComisionesPage isSuperUser={isSuperUser} user={user} />)} />
+            <Route path="/guias" element={soloSinpesFuera(<GuiasPage isSuperUser={isSuperUser} user={user} />)} />
+            <Route path="/tienda" element={soloSinpesFuera(<TiendaPage isSuperUser={isSuperUser} user={user} />)} />
+            <Route path="/admin" element={soloSinpesFuera(<PedidosPage isSuperUser={isSuperUser} user={user} />)} />
             <Route path="/admin/pedidos" element={<Navigate to="/admin" replace />} />
-            <Route path="/ventas-web" element={<VentasWebPage isSuperUser={isSuperUser} puedeVer={isSuperUser || esSoloUsuarioTienda} />} />
+            <Route path="/ventas-web" element={soloSinpesFuera(<VentasWebPage isSuperUser={isSuperUser} puedeVer={isSuperUser || esSoloUsuarioTienda} />)} />
             <Route path="/sinpes" element={<SinpesPage isSuperUser={isSuperUser} puedeVer={Boolean(user)} />} />
             <Route path="/checkout/resultado" element={<PagoResultado />} />
             <Route path="/ubicacion" element={<UbicacionPage />} />

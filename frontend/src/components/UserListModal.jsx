@@ -99,6 +99,7 @@ export default function UserListModal({ open, onClose, currentUser, token }) {
     ver_ocultos: "Ocultos",
     view_users: "Usuarios",
     tienda: "Tienda",
+    solo_sinpes: "Solo SINPEs",
   };
 
   return (
