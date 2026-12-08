@@ -22,8 +22,8 @@ import correosRoutes from './routes/correosRoutes.js'; // 👈 1. IMPORTAR RUTA 
 import pedidosRoutes from './routes/pedidosRoutes.js'; // 🧾 Pedidos por encargo (/admin)
 import comisionesRoutes from './routes/comisionesRoutes.js'; // 🗓️ Contrapedidos de comisiones
 import checkoutRoutes from './routes/checkoutRoutes.js'; // 🛒 Checkout público (cédula, luego Tilopay)
-import sinpesRoutes from './routes/sinpesRoutes.js'; // 💸 Validación de SINPEs (Outlook → BCR)
-import { programarSyncSinpes } from './utils/sinpesOutlook.js';
+import sinpesRoutes from './routes/sinpesRoutes.js'; // 💸 Validación de SINPEs (BCR → Outlook → Gmail)
+import { programarSyncSinpes } from './utils/sinpesCorreo.js';
 import { programarLimpiezaPedidos } from './utils/pedidosLimpieza.js';
 import { programarRevisionOrdenesWeb } from './utils/ordenesWeb.js'; // 🛒 respaldo: confirma pagos de Tilopay pendientes
 import { programarLimpiezaReservas } from './utils/reservas.js'; // ⏳ libera camisetas apartadas en carritos (10 min)
@@ -123,7 +123,7 @@ programarLimpiezaPedidos();
 // 🛒 Cada 5 min revisa órdenes web pendientes (por si el cliente pagó y cerró la página antes de volver)
 programarRevisionOrdenesWeb(io);
 programarLimpiezaReservas(io);
-// 💸 Lee la carpeta "SINPES BCR" de Outlook cada 3 min (si está conectada)
+// 💸 Lee los SINPE de BCR (etiqueta "sinpes" del Gmail) cada 3 min
 programarSyncSinpes();
 
 app.get('/', (_req, res) => res.send('Chema Sport ER API con WebSockets'));

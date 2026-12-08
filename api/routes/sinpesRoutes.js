@@ -1,12 +1,10 @@
 // routes/sinpesRoutes.js
-// 💸 /api/sinpes — Validación de SINPEs (correos de BCR en la carpeta "SINPES BCR" de Outlook).
-// Ver: cualquier usuario con sesión. Conectar/desconectar Outlook: solo súper usuario.
+// 💸 /api/sinpes — Validación de SINPEs (correos de BCR reenviados de Outlook a Gmail, etiqueta "sinpes").
+// Ver y marcar: cualquier usuario con sesión.
 import express from 'express';
-import Sinpe, { OutlookCuenta } from '../models/Sinpe.js';
-import { requireAuth, requireSuper, escapeRegex } from '../middleware/auth.js';
-import {
-  outlookConfigurado, iniciarConexion, estadoConexion, desconectar, sincronizarSinpes,
-} from '../utils/sinpesOutlook.js';
+import Sinpe, { SinpesEstado } from '../models/Sinpe.js';
+import { requireAuth, escapeRegex } from '../middleware/auth.js';
+import { correoConfigurado, cuentaCorreo, sincronizarSinpes } from '../utils/sinpesCorreo.js';
 
 const router = express.Router();
 
@@ -16,47 +14,29 @@ const requireSinpes = requireAuth;
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const POR_PAGINA = 50;
 
-// 🔌 Estado de la conexión con Outlook
-router.get('/estado', requireSinpes, async (req, res) => {
+// 🔌 Estado de la lectura del correo
+router.get('/estado', requireSinpes, async (_req, res) => {
   try {
-    const cta = await OutlookCuenta.findOne({ clave: 'sinpes' }).lean();
+    const e = await SinpesEstado.findOne({ clave: 'sinpes' }).lean();
     res.json({
-      configurado: outlookConfigurado(),
-      conectado: Boolean(cta?.refreshToken),
-      cuenta: cta?.cuenta || '',
-      ultimoSync: cta?.ultimoSync || null,
-      ultimoError: cta?.ultimoError || '',
-      conexion: req.user.isSuperUser ? estadoConexion() : null,
+      configurado: correoConfigurado(),
+      conectado: correoConfigurado(),
+      cuenta: cuentaCorreo(),
+      ultimoSync: e?.ultimoSync || null,
+      ultimoError: e?.ultimoError || '',
     });
   } catch {
-    res.status(500).json({ error: 'No se pudo leer el estado de Outlook' });
+    res.status(500).json({ error: 'No se pudo leer el estado del correo' });
   }
 });
 
-router.post('/conectar', requireSuper, async (req, res) => {
-  try {
-    res.json(await iniciarConexion(req.user.name));
-  } catch (err) {
-    res.status(500).json({ error: err?.response?.data?.error_description || err.message || 'No se pudo iniciar la conexión' });
-  }
-});
-
-router.post('/desconectar', requireSuper, async (_req, res) => {
-  try {
-    await desconectar();
-    res.json({ ok: true });
-  } catch {
-    res.status(500).json({ error: 'No se pudo desconectar' });
-  }
-});
-
-// 🔄 Revisar Outlook ya
+// 🔄 Revisar el correo ya
 router.post('/sincronizar', requireSinpes, async (req, res) => {
   try {
     const r = await sincronizarSinpes({ todo: req.body?.todo === true && req.user.isSuperUser });
     res.json(r);
   } catch (err) {
-    res.status(502).json({ error: err.message || 'No se pudo leer Outlook' });
+    res.status(502).json({ error: err.message || 'No se pudo leer el correo' });
   }
 });
 
