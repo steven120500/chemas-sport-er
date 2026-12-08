@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import logo from "../assets/logo.png";
 import {
   FaUser, FaTimes, FaHistory, FaUserPlus, FaUsers, FaSignOutAlt, FaChevronRight,
-  FaPercentage, FaTruck, FaStore, FaClipboardList, FaCashRegister,
+  FaPercentage, FaTruck, FaStore, FaClipboardList, FaCashRegister, FaMoneyCheckAlt,
 } from "react-icons/fa";
 
 // ⚠️ Estilos en index.css (sección "HEADER", clases hd-*).
@@ -59,7 +59,7 @@ export default function Header({
   const location = useLocation();
   const { count: cartCount, abrir: abrirCarrito } = useCart();
   // 🛒 El carrito es para clientes: no se muestra en las páginas de administración
-  const esPaginaAdmin = ["/tienda", "/comisiones", "/guias", "/history", "/admin", "/ventas-web"].includes(location.pathname);
+  const esPaginaAdmin = ["/tienda", "/comisiones", "/guias", "/history", "/admin", "/ventas-web", "/sinpes"].includes(location.pathname);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -179,6 +179,7 @@ export default function Header({
     ? [
         esAdminTienda && { key: "tienda", icon: FaStore, label: "Tienda física", onClick: () => navigate("/tienda"), featured: true },
         esAdminTienda && { key: "ventas-web", icon: FaCashRegister, label: "Ventas web", onClick: () => navigate("/ventas-web"), featured: true },
+        { key: "sinpes", icon: FaMoneyCheckAlt, label: "Validación de SINPEs", onClick: () => navigate("/sinpes"), featured: true },
         { key: "pedidos", icon: FaClipboardList, label: "Pedidos", onClick: () => navigate("/admin") },
         { key: "comisiones", icon: FaPercentage, label: "Comisiones", onClick: () => navigate("/comisiones") },
         { key: "guias", icon: FaTruck, label: "Guías", onClick: () => navigate("/guias") },

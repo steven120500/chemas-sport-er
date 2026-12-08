@@ -37,6 +37,7 @@ import UbicacionPage from './components/UbicacionPage'; // 📍 Cómo llegar a l
 import ComoLlegarHome from './components/ComoLlegarHome'; // 📍 franja de la portada
 import PagoResultado from './components/PagoResultado'; // 💳 Vuelta desde Tilopay
 import VentasWebPage from './components/VentasWebPage'; // 👑 Ventas de la tienda online (súper admin)
+import SinpesPage from './components/SinpesPage'; // 💸 Validación de SINPEs (correos BCR de Outlook)
 import { CartProvider } from './cart/CartContext';
 import { EVENTO_APARTADAS } from './cart/useCart';
 
@@ -713,6 +714,7 @@ function MainApp() {
             <Route path="/admin" element={<PedidosPage isSuperUser={isSuperUser} user={user} />} />
             <Route path="/admin/pedidos" element={<Navigate to="/admin" replace />} />
             <Route path="/ventas-web" element={<VentasWebPage isSuperUser={isSuperUser} puedeVer={isSuperUser || esSoloUsuarioTienda} />} />
+            <Route path="/sinpes" element={<SinpesPage isSuperUser={isSuperUser} puedeVer={Boolean(user)} />} />
             <Route path="/checkout/resultado" element={<PagoResultado />} />
             <Route path="/ubicacion" element={<UbicacionPage />} />
             <Route path="/checkout" element={<CheckoutPage products={allProductsForCounts.length > 0 ? allProductsForCounts : products} />} />
@@ -953,7 +955,7 @@ function MainApp() {
         {/* 🛒 Panel del carrito (stock y precio en vivo del catálogo) */}
         <CartDrawer products={allProductsForCounts.length > 0 ? allProductsForCounts : products} />
         {/* El WhatsApp para clientes no se muestra en las páginas de administración */}
-        {!anyModalOpen && !['/tienda', '/comisiones', '/guias', '/history', '/admin', '/checkout', '/checkout/resultado', '/ventas-web'].includes(location.pathname) && <FloatingWhatsapp />}
+        {!anyModalOpen && !['/tienda', '/comisiones', '/guias', '/history', '/admin', '/checkout', '/checkout/resultado', '/ventas-web', '/sinpes'].includes(location.pathname) && <FloatingWhatsapp />}
 
       </div>
     </>
