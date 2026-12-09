@@ -20,14 +20,14 @@ const nombreDia = (ymd) => new Date(`${ymd}T12:00:00-06:00`).toLocaleDateString(
 
 const colones = (n) => `₡${Number(n || 0).toLocaleString("de-DE", { maximumFractionDigits: 2 })}`;
 const hora = (d) => new Date(d).toLocaleTimeString("es-CR", { timeZone: "America/Costa_Rica", hour: "numeric", minute: "2-digit", hour12: true });
-const dia = (d) => new Date(d).toLocaleDateString("es-CR", { timeZone: "America/Costa_Rica", day: "2-digit", month: "short" });
+const diaCorto = (d) => new Date(d).toLocaleDateString("es-CR", { timeZone: "America/Costa_Rica", day: "2-digit", month: "short" });
 const haceRato = (d) => {
   if (!d) return "nunca";
   const min = Math.round((Date.now() - new Date(d).getTime()) / 60000);
   if (min < 1) return "hace un momento";
   if (min < 60) return `hace ${min} min`;
   const h = Math.round(min / 60);
-  return h < 24 ? `hace ${h} h` : dia(d);
+  return h < 24 ? `hace ${h} h` : diaCorto(d);
 };
 const esNuevo = (d) => Date.now() - new Date(d).getTime() < 3 * 60 * 1000; // 🟢 "Nuevo" solo los primeros 3 min
 
@@ -211,7 +211,7 @@ export default function SinpesPage({ isSuperUser, puedeVer = isSuperUser }) {
                 <div key={s._id} role="row" className={`sp-row ${esNuevo(s.fecha) ? "is-new" : ""}`}>
                   <span className="sp-when">
                     <b>{hora(s.fecha)}</b>
-                    <small>{s.fechaYMD === hoyCR() ? "Hoy" : dia(s.fecha)}</small>
+                    <small>{s.fechaYMD === hoyCR() ? "Hoy" : diaCorto(s.fecha)}</small>
                   </span>
                   <span className="sp-name">
                     {s.nombre || "—"}
