@@ -146,6 +146,8 @@ const textoDorsales = (lista) =>
   Array.isArray(lista) && lista.length ? lista.map((d) => `${String(d.name || "").toUpperCase()} #${d.number}`).join(", ") : "";
 
 /** Suma/resta impresiones en la copia local del producto (para que el selector muestre lo que queda) */
+const DORSAL_LISA = "lisa"; // 👈 valor del selector para vender la camiseta sin impresión
+
 function ajustarDorsalesLocal(prod, dorsales, delta) {
   if (!prod || !Array.isArray(dorsales) || !dorsales.length || !Array.isArray(prod.dorsalOptions)) return prod;
   const opciones = prod.dorsalOptions.map((o) => ({ ...o }));
@@ -660,7 +662,9 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
 
   // ¿Faltan camisetas por escoger dorsal? (obligatorio mientras haya impresiones disponibles)
   const hayDorsalDisponible = opcionesDorsal.some((o) => (Number(o.quantity) || 0) > 0);
-  const faltaEscogerDorsal = hayDorsalDisponible && dorsalesElegidos.length < unidadesVenta;
+  // 👕 "Lisa" = esa camiseta va sin impresión (cuenta como escogida pero no rebaja nada)
+  const camisetasLisas = dorsalesVenta.slice(0, unidadesVenta).filter((v) => v === DORSAL_LISA).length;
+  const faltaEscogerDorsal = hayDorsalDisponible && dorsalesElegidos.length + camisetasLisas < unidadesVenta;
 
   const seleccionarProductoBusqueda = (prod) => {
     setProductoSeleccionado(prod);
@@ -1883,6 +1887,7 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
                               className="ts-input"
                             >
                               <option value="" disabled>{unidadesVenta > 1 ? `Camiseta ${i + 1}: ` : ""}Escogé el dorsal…</option>
+                              <option value={DORSAL_LISA}>{unidadesVenta > 1 ? `Camiseta ${i + 1}: ` : ""}Lisa (sin dorsal)</option>
                               {opcionesDorsal.map((o) => {
                                 const quedan = disponibleDorsal(o, i);
                                 return (
