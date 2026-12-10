@@ -5,6 +5,7 @@ import Product from '../models/Product.js';
 import { requireAuth } from '../middleware/auth.js';
 import { emitProductUpdate } from '../utils/realtime.js';
 import { devolverImpresiones } from '../utils/dorsales.js';
+import { marcarVentaAnulada } from '../utils/empaques.js'; // 📦 la camiseta queda tachada en su empaque
 
 const router = express.Router();
 
@@ -171,6 +172,7 @@ router.post('/anular/:id', requireAuth, async (req, res) => {
 
     // 5. Eliminamos la venta de History en todos los casos
     await History.findByIdAndDelete(logId);
+    await marcarVentaAnulada(logId, req.user?.name, req.app.get('io')); // 📦 "QUITAR" en el empaque
     console.log("✅ [ANULAR] Venta eliminada de History exitosamente.");
 
     return res.status(200).json({ 

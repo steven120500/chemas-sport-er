@@ -1,0 +1,75 @@
+import mongoose from 'mongoose';
+import { Contador } from './Pedido.js';
+
+// 📦 EMPAQUE: el pedido que hay que alistar (ventas por WhatsApp / tienda que salen por guía o las recogen).
+// Junta en una tarjeta las camisetas de un cliente (cada una sale de una venta real del historial),
+// el check de "ya la alisté", la guía (Mensajero o Correos) y el estado. NO toca stock: el stock lo rebaja la venta.
+// Si se agrega una camiseta a un empaque que ya se estaba alistando, entra marcada como "nueva" y la tarjeta vuelve a "Alistando".
+// Si se anula la venta, la camiseta queda tachada con "QUITAR" (si ya estaba alistada, hay que sacarla del paquete).
+
+const quienCuando = { por: { type: String, default: '' }, at: { type: Date } };
+
+const itemSchema = new mongoose.Schema(
+  {
+    historyId:  { type: String, default: '', index: true }, // venta de donde salió (History)
+    productId:  { type: String, default: '' },
+    camiseta:   { type: String, default: '' }, // "Saprissa Local 26-27 (Nacional)"
+    talla:      { type: String, default: '' },
+    ubicacion:  { type: String, default: '' }, // Tienda | Bodega 1 | Bodega 2
+    dorsal:     { type: String, default: '' }, // "MARIANO #20" (impresión)
+    imagen:     { type: String, default: '' },
+    vendedor:   { type: String, default: '' },
+    agregadoAt: { type: Date, default: Date.now },
+    nueva:      { type: Boolean, default: false }, // 🔴 entró cuando el empaque ya se estaba alistando / ya tenía guía
+    alistado:   { type: quienCuando, default: undefined },
+    anulada:    { type: quienCuando, default: undefined }, // la venta se anuló
+    quitada:    { type: quienCuando, default: undefined }, // confirmaron que la sacaron del paquete
+  },
+  { _id: true }
+);
+
+const empaqueSchema = new mongoose.Schema(
+  {
+    numero:      { type: Number, unique: true, index: true },
+    cliente:     { type: String, required: true, trim: true },
+    clienteNorm: { type: String, default: '', index: true }, // sin tildes/mayúsculas, para sugerirlo al vender
+    telefono:    { type: String, default: '' },
+    entrega:     { type: String, enum: ['', 'tienda', 'mensajero', 'correos'], default: '' },
+    pago:        { type: String, enum: ['', 'cancelado', 'debe'], default: '' },
+    monto:       { type: Number, default: 0 }, // lo que debe (si pago = debe)
+    nota:        { type: String, default: '' },
+    items:       { type: [itemSchema], default: [] },
+    guia: {
+      type: {
+        tipo:   String, // Mensajero | Correos
+        numero: String,
+        datos:  mongoose.Schema.Types.Mixed, // para reimprimir el PDF
+        at:     Date,
+        por:    String,
+        camisetas: Number, // cuántas camisetas tenía el empaque al hacerla (para avisar si cambió)
+      },
+      default: undefined,
+    },
+    estado:      { type: String, enum: ['Abierto', 'Entregado'], default: 'Abierto', index: true },
+    entregado:   { type: quienCuando, default: undefined },
+    creadoPor:   { type: String, default: '' },
+    cambioAt:    { type: Date, default: Date.now, index: true }, // última vez que entró/salió una camiseta (ordena la lista)
+    eventos:     { type: [{ texto: String, por: String, at: { type: Date, default: Date.now }, _id: false }], default: [] },
+  },
+  { timestamps: true }
+);
+
+export const normCliente = (s = '') =>
+  String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9ñ ]/g, ' ').replace(/\s+/g, ' ').trim();
+
+empaqueSchema.pre('validate', function (next) {
+  this.clienteNorm = normCliente(this.cliente);
+  next();
+});
+
+export const siguienteNumeroEmpaque = async () => {
+  const c = await Contador.findOneAndUpdate({ _id: 'empaque' }, { $inc: { seq: 1 } }, { new: true, upsert: true });
+  return c.seq;
+};
+
+export default mongoose.models.Empaque || mongoose.model('Empaque', empaqueSchema);

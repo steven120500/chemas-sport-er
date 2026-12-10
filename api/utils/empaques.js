@@ -1,0 +1,193 @@
+// utils/empaques.js
+// 📦 Lógica compartida del Empaque (ver models/Empaque.js):
+//   - armar las camisetas de una venta (registro de History) → una fila por camiseta
+//   - agregar ventas a un empaque (nuevo o abierto) y marcar las anuladas
+//   - estado de la tarjeta (Por alistar / Alistando / Listo / Entregado) y aviso de guía desactualizada
+//   - aviso en vivo (socket, solo sala admins) y limpieza de los entregados viejos
+import Empaque, { siguienteNumeroEmpaque } from '../models/Empaque.js';
+import Product from '../models/Product.js';
+import { ADMIN_ROOM } from './realtime.js';
+
+const RETENCION_DIAS = Math.max(1, parseInt(process.env.EMPAQUES_RETENCION_DIAS, 10) || 30);
+
+const textoDetalles = (log) => {
+  const d = log?.details;
+  const s = typeof d === 'string' ? d : d ? JSON.stringify(d) : '';
+  return s.replace(/\[ID:[^\]]+\]\s*\|\s*/g, '');
+};
+
+/** Cliente escrito en la venta ("👤 Cliente: Antony Corrales | ...") */
+export const clienteDeVenta = (log) => {
+  const m = textoDetalles(log).match(/Cliente:\s*([^|]+)/i);
+  return m ? m[1].trim() : '';
+};
+
+/** Impresiones de la venta, en orden (una por camiseta que llevaba dorsal) */
+function impresionesDeVenta(log) {
+  const imps = log?.dorsalRefundData?.impresiones;
+  if (Array.isArray(imps) && imps.length) return imps.map((i) => `${String(i.name || '').toUpperCase()} #${i.number}`.trim());
+  const m = textoDetalles(log).match(/Dorsal Impreso:\s*([^|]+)/i);
+  return m ? m[1].split(',').map((x) => x.trim()).filter(Boolean) : [];
+}
+
+/**
+ * 👕 Una fila por camiseta vendida, leyendo "Bodega 1 [L]: 3 -> 2" del detalle de la venta
+ * (mismo formato que usa el botón "Copiar" de /history).
+ */
+export function itemsDeVenta(log, product) {
+  const texto = textoDetalles(log);
+  const imagen = product?.imageSrc || product?.images?.[0]?.url || '';
+  const base = {
+    historyId: String(log._id),
+    productId: String(log.productId || product?._id || ''),
+    camiseta: log.item || product?.name || 'Camiseta',
+    imagen,
+    vendedor: log.user || '',
+  };
+  const filas = [];
+  const re = /(Tienda|Bodega 1|Bodega 2|Tienda #1|Tienda #2)\s*\[([^\]]+)\]\s*:\s*(\d+)\s*(?:->|→)\s*(\d+)/gi;
+  let m;
+  while ((m = re.exec(texto)) !== null) {
+    const antes = parseInt(m[3], 10) || 0;
+    const ahora = parseInt(m[4], 10) || 0;
+    const ubic = /2/.test(m[1]) ? 'Bodega 2' : /1/.test(m[1]) ? 'Bodega 1' : 'Tienda';
+    for (let i = 0; i < antes - ahora; i++) filas.push({ ...base, talla: m[2].trim(), ubicacion: ubic });
+  }
+  if (!filas.length) filas.push({ ...base, talla: '', ubicacion: '' }); // venta sin tallas legibles: igual entra
+  impresionesDeVenta(log).forEach((d, i) => { if (filas[i]) filas[i].dorsal = d; });
+  return filas;
+}
+
+/** 📊 Cómo va la tarjeta */
+export function resumenEmpaque(e) {
+  const items = e?.items || [];
+  const activos = items.filter((i) => !i.anulada?.at);
+  const alistadas = activos.filter((i) => i.alistado?.at).length;
+  const porQuitar = items.filter((i) => i.anulada?.at && i.alistado?.at && !i.quitada?.at).length;
+  const nuevas = activos.filter((i) => i.nueva && !i.alistado?.at).length;
+  let estado = 'por_alistar';
+  if (e?.estado === 'Entregado') estado = 'entregado';
+  else if (activos.length && alistadas === activos.length && !porQuitar) estado = 'listo';
+  else if (alistadas > 0 || porQuitar) estado = 'alistando';
+  // 🧾 La guía se hizo con otra cantidad de camisetas (agregaron o anularon después): revisar el monto
+  const guiaDesactualizada = Boolean(e?.guia?.numero && typeof e.guia.camisetas === 'number' && e.guia.camisetas !== activos.length);
+  return { total: activos.length, alistadas, porQuitar, nuevas, estado, guiaDesactualizada };
+}
+
+export const conResumen = (e) => {
+  const o = typeof e?.toObject === 'function' ? e.toObject() : e;
+  return { ...o, resumen: resumenEmpaque(o) };
+};
+
+export function emitirEmpaque(io, e) {
+  if (!io || !e) return;
+  io.to(ADMIN_ROOM).emit('empaqueActualizado', conResumen(e));
+}
+export function emitirEmpaqueEliminado(io, id) {
+  if (io && id) io.to(ADMIN_ROOM).emit('empaqueEliminado', { _id: String(id) });
+}
+
+const ENTREGAS = ['', 'tienda', 'mensajero', 'correos'];
+const PAGOS = ['', 'cancelado', 'debe'];
+const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+
+/** Datos editables del empaque (cliente, teléfono, entrega, pago, monto, nota) limpios */
+export function datosEmpaque(body = {}) {
+  const out = {};
+  if (body.cliente !== undefined) out.cliente = str(body.cliente, 120);
+  if (body.telefono !== undefined) out.telefono = str(body.telefono, 20).replace(/[^\d+ -]/g, '');
+  if (body.entrega !== undefined && ENTREGAS.includes(body.entrega)) out.entrega = body.entrega;
+  if (body.pago !== undefined && PAGOS.includes(body.pago)) out.pago = body.pago;
+  if (body.monto !== undefined) out.monto = Math.max(0, parseInt(String(body.monto).replace(/\D/g, ''), 10) || 0);
+  if (body.nota !== undefined) out.nota = str(body.nota, 500);
+  if (out.pago && out.pago !== 'debe') out.monto = 0;
+  return out;
+}
+
+/**
+ * ➕ Agrega ventas (registros de History) a un empaque.
+ * destino: { empaqueId } para uno abierto, o { nuevo: { cliente, telefono, entrega, pago, monto, nota } }.
+ * Las ventas que ya están en algún empaque no se repiten.
+ */
+export async function agregarVentasAEmpaque({ destino = {}, logs = [], por = '', io }) {
+  const ventas = logs.filter(Boolean);
+  if (!ventas.length) throw Object.assign(new Error('No hay ventas para agregar.'), { status: 400 });
+
+  // No repetir: una venta solo puede estar en un empaque
+  const ids = ventas.map((l) => String(l._id));
+  const yaEstan = await Empaque.find({ 'items.historyId': { $in: ids } }, { numero: 1, cliente: 1, 'items.historyId': 1 }).lean();
+  const repetidas = new Set(yaEstan.flatMap((e) => e.items.map((i) => i.historyId)).filter((id) => ids.includes(id)));
+  const nuevas = ventas.filter((l) => !repetidas.has(String(l._id)));
+  if (!nuevas.length) {
+    const e = yaEstan[0];
+    throw Object.assign(new Error(`Esa venta ya está en el empaque #${e?.numero} (${e?.cliente}).`), { status: 409 });
+  }
+
+  const productos = await Product.find({ _id: { $in: nuevas.map((l) => l.productId).filter((id) => /^[a-f\d]{24}$/i.test(String(id || ''))) } }, { name: 1, imageSrc: 1, images: 1 }).lean();
+  const porId = new Map(productos.map((p) => [String(p._id), p]));
+  const filas = nuevas.flatMap((l) => itemsDeVenta(l, porId.get(String(l.productId))));
+
+  let empaque;
+  if (destino.empaqueId) {
+    empaque = await Empaque.findById(destino.empaqueId);
+    if (!empaque) throw Object.assign(new Error('Ese empaque ya no existe.'), { status: 404 });
+    if (empaque.estado === 'Entregado') throw Object.assign(new Error(`El empaque #${empaque.numero} ya se entregó. Hacé uno nuevo.`), { status: 409 });
+  } else {
+    const datos = datosEmpaque(destino.nuevo || {});
+    const cliente = datos.cliente || clienteDeVenta(nuevas[0]) || 'Cliente';
+    empaque = new Empaque({ ...datos, cliente, numero: await siguienteNumeroEmpaque(), creadoPor: por, items: [] });
+  }
+
+  // 🔴 Si el empaque ya se estaba alistando (o ya tiene guía), lo que entra va marcado como NUEVA
+  const r = resumenEmpaque(empaque);
+  const marcarNueva = empaque.items.length > 0 && (r.alistadas > 0 || Boolean(empaque.guia?.numero));
+  const ahora = new Date();
+  filas.forEach((f) => empaque.items.push({ ...f, agregadoAt: ahora, nueva: marcarNueva }));
+  empaque.cambioAt = ahora;
+  empaque.eventos.push({
+    texto: empaque.isNew
+      ? `Empaque creado con ${filas.length} ${filas.length === 1 ? 'camiseta' : 'camisetas'}`
+      : `Agregó ${filas.map((f) => `${f.camiseta}${f.talla ? ` ${f.talla}` : ''}`).join(', ')}`,
+    por,
+    at: ahora,
+  });
+  if (empaque.eventos.length > 80) empaque.eventos = empaque.eventos.slice(-80);
+  await empaque.save();
+  emitirEmpaque(io, empaque);
+  return { empaque, agregadas: filas.length, repetidas: repetidas.size };
+}
+
+/** ❌ La venta se anuló: sus camisetas quedan tachadas ("QUITAR" si ya estaban alistadas) */
+export async function marcarVentaAnulada(historyId, por = '', io) {
+  try {
+    const id = String(historyId || '');
+    if (!id) return;
+    const empaques = await Empaque.find({ 'items.historyId': id });
+    for (const e of empaques) {
+      let n = 0;
+      e.items.forEach((it) => {
+        if (it.historyId === id && !it.anulada?.at) { it.anulada = { por, at: new Date() }; n++; }
+      });
+      if (!n) continue;
+      e.cambioAt = new Date();
+      e.eventos.push({ texto: `Venta anulada: ${n} ${n === 1 ? 'camiseta' : 'camisetas'} fuera del empaque`, por, at: new Date() });
+      await e.save();
+      emitirEmpaque(io, e);
+    }
+  } catch (err) {
+    console.error('📦 No se pudo marcar la venta anulada en el empaque:', err.message);
+  }
+}
+
+/** 🧹 Borra los empaques entregados hace más de EMPAQUES_RETENCION_DIAS (30) */
+export async function limpiarEmpaques() {
+  const limite = new Date(Date.now() - RETENCION_DIAS * 86400000);
+  const r = await Empaque.deleteMany({ estado: 'Entregado', 'entregado.at': { $lt: limite } });
+  if (r.deletedCount) console.log(`📦 Empaques entregados borrados (más de ${RETENCION_DIAS} días): ${r.deletedCount}`);
+}
+
+export function programarLimpiezaEmpaques() {
+  const correr = () => limpiarEmpaques().catch((e) => console.error('📦 Limpieza de empaques:', e.message));
+  setTimeout(correr, 60 * 1000);
+  setInterval(correr, 12 * 60 * 60 * 1000);
+}

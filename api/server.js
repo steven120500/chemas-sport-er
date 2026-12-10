@@ -23,6 +23,8 @@ import pedidosRoutes from './routes/pedidosRoutes.js'; // 🧾 Pedidos por encar
 import comisionesRoutes from './routes/comisionesRoutes.js'; // 🗓️ Contrapedidos de comisiones
 import checkoutRoutes from './routes/checkoutRoutes.js'; // 🛒 Checkout público (cédula, luego Tilopay)
 import sinpesRoutes from './routes/sinpesRoutes.js'; // 💸 Validación de SINPEs (BCR → Outlook → Gmail)
+import empaquesRoutes from './routes/empaquesRoutes.js'; // 📦 Empaque: pedidos por alistar (/empaque)
+import { programarLimpiezaEmpaques } from './utils/empaques.js';
 import { programarSyncSinpes } from './utils/sinpesCorreo.js';
 import { programarLimpiezaPedidos } from './utils/pedidosLimpieza.js';
 import { programarRevisionOrdenesWeb } from './utils/ordenesWeb.js'; // 🛒 respaldo: confirma pagos de Tilopay pendientes
@@ -127,9 +129,12 @@ app.use('/api/pedidos', pedidosRoutes);
 app.use('/api/comisiones', comisionesRoutes);
 app.use('/api/checkout', checkoutRoutes); // 🛒 Público (limitado por IP)
 app.use('/api/sinpes', sinpesRoutes);
+app.use('/api/empaques', empaquesRoutes);
 
 // 🧹 Borra solos los pedidos Entregados/Cancelados de hace más de 2 meses (PEDIDOS_RETENCION_DIAS)
 programarLimpiezaPedidos();
+// 📦 Borra los empaques entregados de hace más de 30 días (EMPAQUES_RETENCION_DIAS)
+programarLimpiezaEmpaques();
 // 🛒 Cada 5 min revisa órdenes web pendientes (por si el cliente pagó y cerró la página antes de volver)
 programarRevisionOrdenesWeb(io);
 programarLimpiezaReservas(io);

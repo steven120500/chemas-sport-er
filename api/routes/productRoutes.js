@@ -7,6 +7,7 @@ import multer from 'multer';
 
 import { requireAuth, requireRole, canSeeHidden, escapeRegex } from '../middleware/auth.js';
 import { emitProductUpdate } from '../utils/realtime.js';
+import { agregarVentasAEmpaque, marcarVentaAnulada } from '../utils/empaques.js'; // 📦 Empaque (pedidos por alistar)
 import { catalogoCacheado } from '../utils/catalogoCache.js'; // ⚡ caché del catálogo público
 import { leerImpresiones, rebajarEnOpciones, rebajarEnHermanos, devolverImpresiones, esMismaImpresion, cambiosManuales, sincronizarManualEnHermanos, emparejarImpresiones } from '../utils/dorsales.js';
 
@@ -495,6 +496,7 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
       detalleText = changes.join(' | ');
     }
 
+    let historyDoc = null;
     if (detalleText || esVenta) {
       let accionTexto = esVenta ? 'vendió / rebajó stock' : (restadas > 0 ? 'ajustó stock' : 'actualizó producto');
       
@@ -506,7 +508,7 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
 
       detalleText += selectedDorsalText + sincronizadosText + emparejadosText;
 
-      await History.create({
+      historyDoc = await History.create({
         user: user,
         action: accionTexto,
         item: `${updated.name} (${updated.type})`,
@@ -535,6 +537,24 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
       emitProductUpdate(io, updatedObj);
     }
 
+    // 📦 EMPAQUE: la venta entra sola a un empaque nuevo o a uno abierto del mismo cliente (no toca stock).
+    // body.empaque = { empaqueId } | { nuevo: { cliente, telefono, entrega, pago, monto } }. Si falla, la venta igual queda.
+    const pedidoEmpaque = req.body.empaque;
+    if (esVenta && historyDoc && pedidoEmpaque && typeof pedidoEmpaque === 'object') {
+      try {
+        const empaqueId = /^[a-f\d]{24}$/i.test(String(pedidoEmpaque.empaqueId || '')) ? pedidoEmpaque.empaqueId : null;
+        const r = await agregarVentasAEmpaque({
+          destino: empaqueId ? { empaqueId } : { nuevo: { ...(pedidoEmpaque.nuevo || {}), cliente: pedidoEmpaque.nuevo?.cliente || clienteFinal } },
+          logs: [historyDoc.toObject()],
+          por: user,
+          io,
+        });
+        updatedObj._empaque = { _id: String(r.empaque._id), numero: r.empaque.numero, cliente: r.empaque.cliente, agregadas: r.agregadas, nuevo: !empaqueId };
+      } catch (e) {
+        updatedObj._empaque = { error: e.message || 'No se pudo mandar al empaque' };
+      }
+    }
+
     // Enviamos al frontend el producto YA con el dorsal rebajado para que aparezca de inmediato sin F5
     res.status(200).json(updatedObj);
 
@@ -552,7 +572,7 @@ router.post('/anular/:id', requireAuth, async (req, res) => {
     const historyEntry = await History.findById(req.params.id);
 
     if (!items || !Array.isArray(items) || items.length === 0) {
-      if (historyEntry) await History.findByIdAndDelete(req.params.id);
+      if (historyEntry) { await History.findByIdAndDelete(req.params.id); marcarVentaAnulada(req.params.id, req.user?.name, req.app.get('io')); } // 📦
       return res.json({ success: true, message: "Historial borrado (no se detectaron tallas)." });
     }
 
@@ -577,7 +597,7 @@ router.post('/anular/:id', requireAuth, async (req, res) => {
     }
 
     if (!product) {
-       if (historyEntry) await History.findByIdAndDelete(req.params.id);
+       if (historyEntry) { await History.findByIdAndDelete(req.params.id); marcarVentaAnulada(req.params.id, req.user?.name, req.app.get('io')); } // 📦
        return res.json({ success: true, message: "Historial borrado (El producto original ya no existe)." });
     }
 
@@ -611,7 +631,7 @@ router.post('/anular/:id', requireAuth, async (req, res) => {
     // 👕 Devolver las impresiones que se rebajaron (este producto y su hermano Player/Fan)
     await devolverImpresiones(historyEntry, product, io);
 
-    if (historyEntry) await History.findByIdAndDelete(req.params.id);
+    if (historyEntry) { await History.findByIdAndDelete(req.params.id); marcarVentaAnulada(req.params.id, req.user?.name, req.app.get('io')); } // 📦
     
     if (io) {
       emitProductUpdate(io, product.toObject());

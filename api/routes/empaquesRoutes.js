@@ -1,0 +1,272 @@
+// routes/empaquesRoutes.js
+// 📦 /api/empaques — Pedidos por alistar (página /empaque). Ver models/Empaque.js y utils/empaques.js.
+// Las camisetas entran solas al registrar la venta (PUT /api/products/:id con `empaque`) o desde /history.
+// No tocan stock. Todo con sesión; borrar un empaque: súper usuario.
+import express from 'express';
+import mongoose from 'mongoose';
+import Empaque, { normCliente } from '../models/Empaque.js';
+import History from '../models/History.js';
+import { requireAuth, requireSuper } from '../middleware/auth.js';
+import {
+  agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
+} from '../utils/empaques.js';
+
+const router = express.Router();
+router.use(requireAuth);
+
+const enviarError = (res, err, msg) => {
+  if (err?.status) return res.status(err.status).json({ error: err.message });
+  console.error(`📦 ${msg}:`, err);
+  return res.status(500).json({ error: msg });
+};
+
+async function cargar(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) { res.status(404).json({ error: 'Empaque no encontrado' }); return null; }
+  const e = await Empaque.findById(req.params.id);
+  if (!e) { res.status(404).json({ error: 'Empaque no encontrado' }); return null; }
+  return e;
+}
+
+const evento = (e, texto, por) => {
+  e.eventos.push({ texto, por, at: new Date() });
+  if (e.eventos.length > 80) e.eventos = e.eventos.slice(-80);
+};
+
+async function guardarYResponder(req, res, e) {
+  await e.save();
+  emitirEmpaque(req.app.get('io'), e);
+  res.json(conResumen(e));
+}
+
+/* ================= LISTA =================
+   vista=abiertos (todos) | entregados (últimos 150). q = cliente, número, camiseta, guía o vendedor. */
+router.get('/', async (req, res) => {
+  try {
+    const vista = req.query.vista === 'entregados' ? 'Entregado' : 'Abierto';
+    const filtro = { estado: vista };
+    const q = normCliente(req.query.q || '');
+    let lista = await Empaque.find(filtro, { eventos: 0 })
+      .sort(vista === 'Entregado' ? { 'entregado.at': -1 } : { cambioAt: -1 })
+      .limit(vista === 'Entregado' ? 150 : 500)
+      .lean();
+    if (q) {
+      const palabras = q.split(' ');
+      lista = lista.filter((e) => {
+        const texto = normCliente([
+          `#${e.numero}`, e.numero, e.cliente, e.telefono, e.guia?.numero, e.creadoPor,
+          ...e.items.flatMap((i) => [i.camiseta, i.talla, i.dorsal, i.vendedor]),
+        ].join(' '));
+        return palabras.every((p) => texto.includes(p));
+      });
+    }
+    res.json(lista.map(conResumen));
+  } catch (err) {
+    enviarError(res, err, 'Error al cargar los empaques');
+  }
+});
+
+/* ================= SUGERENCIAS AL VENDER =================
+   Empaques ABIERTOS cuyo cliente se parece a lo que se está escribiendo en el modal de venta. */
+router.get('/sugerencias', async (req, res) => {
+  try {
+    const q = normCliente(req.query.q || '');
+    const palabras = q.split(' ').filter((p) => p.length >= 2);
+    if (!palabras.length) return res.json([]);
+    const abiertos = await Empaque.find({ estado: 'Abierto' }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, items: 1, guia: 1, cambioAt: 1 }).lean();
+    const puntuados = abiertos
+      .map((e) => {
+        const suyas = (e.clienteNorm || '').split(' ');
+        const coinciden = palabras.filter((p) => suyas.some((s) => s.startsWith(p) || p.startsWith(s))).length;
+        return { e, puntos: e.clienteNorm === q ? 100 : coinciden };
+      })
+      .filter((x) => x.puntos > 0)
+      .sort((a, b) => b.puntos - a.puntos || new Date(b.e.cambioAt) - new Date(a.e.cambioAt))
+      .slice(0, 5);
+    res.json(puntuados.map(({ e }) => {
+      const { items, ...resto } = conResumen(e);
+      return { ...resto, items: undefined };
+    }));
+  } catch (err) {
+    enviarError(res, err, 'Error al buscar empaques');
+  }
+});
+
+/* ================= DESDE EL HISTORIAL =================
+   { historyIds: [], empaqueId? , nuevo?: { cliente, telefono, entrega, pago, monto, nota } } */
+router.post('/desde-historial', async (req, res) => {
+  try {
+    const ids = (Array.isArray(req.body?.historyIds) ? req.body.historyIds : []).filter((id) => mongoose.isValidObjectId(id)).slice(0, 60);
+    if (!ids.length) return res.status(400).json({ error: 'Escogé al menos una venta.' });
+    const logs = await History.find({ _id: { $in: ids } }).sort({ date: 1 }).lean();
+    const ventas = logs.filter((l) => /vendi|rebaj/i.test(l.action || ''));
+    if (!ventas.length) return res.status(400).json({ error: 'Esos registros no son ventas.' });
+    const empaqueId = mongoose.isValidObjectId(req.body?.empaqueId) ? req.body.empaqueId : null;
+    const r = await agregarVentasAEmpaque({
+      destino: empaqueId ? { empaqueId } : { nuevo: req.body?.nuevo || {} },
+      logs: ventas,
+      por: req.user.name,
+      io: req.app.get('io'),
+    });
+    res.json({ empaque: conResumen(r.empaque), agregadas: r.agregadas, repetidas: r.repetidas, noVentas: logs.length - ventas.length });
+  } catch (err) {
+    enviarError(res, err, 'Error al mandar al empaque');
+  }
+});
+
+/* ================= EDITAR DATOS ================= */
+router.put('/:id', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const datos = datosEmpaque(req.body);
+    if (datos.cliente === '') return res.status(400).json({ error: 'El cliente no puede quedar vacío.' });
+    Object.assign(e, datos);
+    evento(e, 'Editó los datos del empaque', req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al guardar el empaque');
+  }
+});
+
+/* ================= CHECK "YA LA ALISTÉ" ================= */
+router.post('/:id/alistar', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const it = e.items.id(req.body?.itemId);
+    if (!it) return res.status(404).json({ error: 'Esa camiseta ya no está en el empaque.' });
+    if (it.anulada?.at) return res.status(409).json({ error: 'Esa venta se anuló.' });
+    const listo = req.body?.listo !== false;
+    it.alistado = listo ? { por: req.user.name, at: new Date() } : undefined;
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al guardar el check');
+  }
+});
+
+/* ================= YA LA SAQUÉ (camiseta anulada que estaba alistada) ================= */
+router.post('/:id/quitada', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const it = e.items.id(req.body?.itemId);
+    if (!it || !it.anulada?.at) return res.status(404).json({ error: 'Esa camiseta no está anulada.' });
+    it.quitada = { por: req.user.name, at: new Date() };
+    evento(e, `Sacó del paquete ${it.camiseta}${it.talla ? ` ${it.talla}` : ''} (venta anulada)`, req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al guardar');
+  }
+});
+
+/* ================= SACAR UNA CAMISETA DEL EMPAQUE (no toca la venta ni el stock) ================= */
+router.delete('/:id/items/:itemId', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const it = e.items.id(req.params.itemId);
+    if (!it) return res.status(404).json({ error: 'Esa camiseta ya no está en el empaque.' });
+    const nombre = `${it.camiseta}${it.talla ? ` ${it.talla}` : ''}`;
+    it.deleteOne();
+    e.cambioAt = new Date();
+    evento(e, `Sacó ${nombre} del empaque (la venta sigue igual)`, req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al sacar la camiseta');
+  }
+});
+
+/* ================= GUÍA =================
+   { tipo: Mensajero|Correos, numero, datos? } — la guía se genera con los mismos endpoints de /guias
+   (GuiaPedidoModal) y aquí solo se anota. Se guarda cuántas camisetas había para avisar si después cambia. */
+router.put('/:id/guia', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const numero = String(req.body?.numero || '').trim().slice(0, 60);
+    const tipo = ['Correos', 'Mensajero'].includes(req.body?.tipo) ? req.body.tipo : '';
+    if (!numero || !tipo) return res.status(400).json({ error: 'Falta el número o el tipo de guía.' });
+    const datos = req.body?.datos && typeof req.body.datos === 'object' ? req.body.datos : undefined;
+    const camisetas = e.items.filter((i) => !i.anulada?.at).length;
+    e.guia = { tipo, numero, datos, at: new Date(), por: req.user.name, camisetas };
+    if (!e.entrega || e.entrega === 'tienda') e.entrega = tipo === 'Correos' ? 'correos' : 'mensajero';
+    // Ya quedó todo en la guía: las "nuevas" dejan de serlo
+    e.items.forEach((i) => { i.nueva = false; });
+    evento(e, `Guía ${tipo} ${numero} (${camisetas} ${camisetas === 1 ? 'camiseta' : 'camisetas'})`, req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al guardar la guía');
+  }
+});
+
+// ✔️ "La guía sigue bien así" (agregaron/anularon pero el monto no cambia): se quita el aviso
+router.post('/:id/guia/revisada', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    if (!e.guia?.numero) return res.status(409).json({ error: 'Este empaque no tiene guía.' });
+    e.set('guia.camisetas', e.items.filter((i) => !i.anulada?.at).length);
+    evento(e, `Revisó la guía ${e.guia.numero}: queda igual`, req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al guardar');
+  }
+});
+
+router.delete('/:id/guia', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    if (e.guia?.numero) evento(e, `Quitó la guía ${e.guia.numero} del empaque`, req.user.name);
+    e.guia = undefined;
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al quitar la guía');
+  }
+});
+
+/* ================= ENTREGADO / REABRIR ================= */
+router.post('/:id/entregar', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    if (req.body?.entregado === false) {
+      e.estado = 'Abierto';
+      e.entregado = undefined;
+      evento(e, 'Reabrió el empaque', req.user.name);
+    } else {
+      e.estado = 'Entregado';
+      e.entregado = { por: req.user.name, at: new Date() };
+      evento(e, e.guia?.numero ? `Enviado con la guía ${e.guia.numero}` : 'Entregado', req.user.name);
+    }
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al cambiar el estado');
+  }
+});
+
+/* ================= HISTORIAL DE LA TARJETA ================= */
+router.get('/:id/eventos', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    res.json(e.eventos.slice().reverse());
+  } catch (err) {
+    enviarError(res, err, 'Error al cargar el historial');
+  }
+});
+
+/* ================= ELIMINAR (súper usuario) ================= */
+router.delete('/:id', requireSuper, async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    await e.deleteOne();
+    emitirEmpaqueEliminado(req.app.get('io'), e._id);
+    res.json({ ok: true });
+  } catch (err) {
+    enviarError(res, err, 'Error al eliminar el empaque');
+  }
+});
+
+export default router;
