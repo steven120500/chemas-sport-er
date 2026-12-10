@@ -595,6 +595,8 @@ export default function ProductAdminEditor({
                     <option value="madrid_verde">Real Madrid Visitante Verde (blanco)</option>
                     <option value="boca">Boca Juniors</option>
                     <option value="river">River Plate</option>
+                    <option value="saprissa">Saprissa Local 26/27 (vino)</option>
+                    <option value="saprissa_visita">Saprissa Visita 26/27 (blanca)</option>
                   </select>
                 </div>
               )}

@@ -9,6 +9,7 @@ import { getToken } from "../authFetch";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion"; 
 import ProductAdminEditor from "./ProductAdminEditor"; 
 import Medidas from "./Medidas";
+import { esDorsalImagen, glifoDorsal } from "../utils/dorsalImagenes";
 
 const API_BASE = "https://chemas-sport-er-backend.onrender.com";
 
@@ -16,6 +17,79 @@ const TALLAS_ADULTO = ["S", "M", "L", "XL", "XXL", "3XL", "4XL"];
 const TALLAS_NINO = ["16", "18", "20", "22", "24", "26", "28"];
 const TALLAS_BALON = ["3", "4", "5"];
 const MODAL_IMG_MAX_W = 1000; // fijo: nítido en pantallas retina sin descargar 2000px+
+
+/* =====================================================================
+   🖼️ DORSAL CON IMÁGENES (Saprissa): mismas coordenadas que el de fuente (viewBox 300x340).
+   Nombre: cada letra sobre la misma curva (Q) que usa el textPath, girada según la curva.
+   Número: centrado en x=150 con la base en numberY. Letras que no tenemos se saltan.
+   ===================================================================== */
+function DorsalImagenes({ teamFont, layout, nombre, numero, reduceMotion }) {
+  const cp = 2 * layout.nameCurve - layout.nameY; // punto de control (igual que controlPointY)
+  const altoLetra = (nombre.length > 9 ? layout.nameSize - 5 : layout.nameSize) * 0.78;
+  const separacion = altoLetra * 0.08;
+  const altoNumero = layout.numberSize * 0.78;
+  const solapeNumero = altoNumero * 0.03;
+
+  // Curva M -120,nameY Q 150,cp 420,nameY → x es lineal en t (el control está en el centro)
+  const enCurva = (x) => {
+    const t = (x + 120) / 540;
+    const y = (1 - t) * (1 - t) * layout.nameY + 2 * t * (1 - t) * cp + t * t * layout.nameY;
+    const dy = 2 * (1 - t) * (cp - layout.nameY) + 2 * t * (layout.nameY - cp);
+    return { y, ang: (Math.atan2(dy, 540) * 180) / Math.PI };
+  };
+
+  const fila = (texto, alto, sep) => {
+    const piezas = [...texto].map((ch) => (ch === " " ? { espacio: alto * 0.3 } : glifoDorsal(teamFont, ch))).filter(Boolean);
+    const anchos = piezas.map((p) => (p.espacio ? p.espacio : p.ratio * alto));
+    const total = anchos.reduce((a, b) => a + b, 0) + sep * Math.max(0, piezas.length - 1);
+    let x = 150 - total / 2;
+    return piezas.map((p, i) => {
+      const w = anchos[i];
+      const pieza = { ...p, x, w };
+      x += w + sep;
+      return pieza;
+    }).filter((p) => !p.espacio);
+  };
+
+  const letras = nombre ? fila(nombre, altoLetra, separacion) : [];
+  const digitos = numero ? fila(numero, altoNumero, -solapeNumero) : [];
+
+  return (
+    <>
+      {letras.map((p, i) => {
+        const cx = p.x + p.w / 2;
+        const { y, ang } = enCurva(cx);
+        return (
+          <motion.image
+            key={`l-${i}`}
+            href={p.src}
+            x={p.x}
+            y={y - altoLetra}
+            width={p.w}
+            height={altoLetra}
+            preserveAspectRatio="none"
+            transform={`rotate(${ang.toFixed(2)} ${cx.toFixed(2)} ${y.toFixed(2)})`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: reduceMotion ? 0 : 0.2 + i * 0.045, duration: 0.18 }}
+          />
+        );
+      })}
+      {digitos.length > 0 && (
+        <motion.g
+          style={{ transformBox: "fill-box", transformOrigin: "50% 50%" }}
+          initial={reduceMotion ? false : { opacity: 0, scale: 1.7 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ type: "spring", stiffness: 420, damping: 20, delay: 0.12 }}
+        >
+          {digitos.map((p, i) => (
+            <image key={`n-${i}`} href={p.src} x={p.x} y={layout.numberY - altoNumero} width={p.w} height={altoNumero} preserveAspectRatio="none" />
+          ))}
+        </motion.g>
+      )}
+    </>
+  );
+}
 
 /* =====================================================================
    🎯 PANEL DE CALIBRACIÓN INDEPENDIENTE (PLAYER VS FAN)
@@ -113,6 +187,21 @@ const getDorsalLayout = (teamFont, productType = "") => {
       colorMid: "#F3F4F6",  
       colorBottom: "#E5E7EB", 
       stroke: "rgba(0,0,0,0.1)" 
+    };
+  }
+
+  if (teamFont === 'saprissa' || teamFont === 'saprissa_visita') {
+    const visita = teamFont === 'saprissa_visita';
+    return {
+     
+      boxWidth: visita ? "40%" : "40%",
+      offsetY: visita ? "-20%" : "-4%",
+      offsetX: visita ? "-1%" : "-1%",
+      nameY: visita ? 120 : 120,
+      nameCurve: visita ? 128 : 126, // visita: nombre recto como la camiseta real
+      nameSize: visita ? 70 : 60,
+      numberY: 290,
+      numberSize: visita ? 210 : 200,
     };
   }
 
@@ -777,6 +866,15 @@ export default function ProductScreen({
                                   </linearGradient>
                                 </defs>
 
+                                {esDorsalImagen(viewProduct?.teamFont) ? (
+                                  <DorsalImagenes
+                                    teamFont={viewProduct.teamFont}
+                                    layout={currentLayout}
+                                    nombre={rawNameStr}
+                                    numero={numStr}
+                                    reduceMotion={reduceMotion}
+                                  />
+                                ) : (<>
                                 {rawNameStr && (
                                   <text
                                     fill="url(#dorsalColorGrad)"
@@ -839,6 +937,7 @@ export default function ProductScreen({
                                     )}
                                   </g>
                                 )}
+                                </>)}
                               </svg>
                             </div>
                           </motion.div>
