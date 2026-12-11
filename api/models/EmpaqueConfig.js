@@ -1,7 +1,8 @@
 import mongoose from 'mongoose';
 
 // ⏰ Configuración de /empaque (un solo documento, _id 'config'): la hora de cierre del día.
-// `horaCierre` = la de siempre; `dias` = { 'YYYY-MM-DD': 'HH:MM' } para un día con otra hora (se editan por día).
+// `horaCierre` = la de siempre; `dias` = { 'YYYY-MM-DD': 'HH:MM' } para un día con otra hora (se editan por día; se guardan 14 días
+// porque el cierre de ayer es el inicio de hoy: lo de hoy va del cierre de ayer al cierre de hoy).
 // Desde esa hora ya no se cambia nada de lo que entró antes y la página solo muestra lo que entró antes del cierre;
 // lo que entra después sale al día siguiente. Hora de Costa Rica, "HH:MM".
 const empaqueConfigSchema = new mongoose.Schema(
@@ -39,5 +40,8 @@ export async function leerConfigEmpaque() {
   const dias = c?.dias || {};
   const horaHoy = horaValida(dias[hoy]) ? dias[hoy] : null;
   const horaCierre = horaHoy || horaNormal; // la que manda hoy
-  return { hoy, horaCierre, horaNormal, cambiadaHoy: Boolean(horaHoy), por: c?.por || '', at: c?.at || null, ...corteEmpaque(horaCierre) };
+  // ⏪ Cierre de AYER = desde dónde arranca lo de hoy (si ayer tuvo otra hora, se usa esa)
+  const ayer = ymdCR(new Date(Date.now() - 24 * 3600000));
+  const horaAyer = horaValida(dias[ayer]) ? dias[ayer] : horaNormal;
+  return { hoy, horaCierre, horaNormal, horaAyer, cambiadaHoy: Boolean(horaHoy), por: c?.por || '', at: c?.at || null, ...corteEmpaque(horaCierre) };
 }

@@ -68,10 +68,17 @@ router.put('/config', async (req, res) => {
     if (!horaValida(horaCierre)) return res.status(400).json({ error: 'Hora inválida (HH:MM).' });
     const hoy = ymdCR();
     const doc = (await EmpaqueConfig.findById('config')) || new EmpaqueConfig({ _id: 'config' });
-    // 🧹 Solo se guardan los cambios de hoy en adelante
-    for (const k of [...doc.dias.keys()]) if (k < hoy) doc.dias.delete(k);
+    const ayer = ymdCR(new Date(Date.now() - 24 * 3600000));
+    const limite = ymdCR(new Date(Date.now() - 14 * 24 * 3600000));
+    // 🧹 Se guardan los últimos 14 días (el cierre de ayer es el inicio de hoy)
+    for (const k of [...doc.dias.keys()]) if (k < limite) doc.dias.delete(k);
     if (req.body?.soloHoy) doc.dias.set(hoy, horaCierre);
-    else { doc.horaCierre = horaCierre; doc.dias.delete(hoy); }
+    else {
+      // ⏪ Ayer cerró con la hora de siempre de antes: se anota para que el inicio de hoy no cambie
+      if (!doc.dias.has(ayer)) doc.dias.set(ayer, horaValida(doc.horaCierre) ? doc.horaCierre : '15:00');
+      doc.horaCierre = horaCierre;
+      doc.dias.delete(hoy);
+    }
     doc.por = req.user.name;
     doc.at = new Date();
     await doc.save();
