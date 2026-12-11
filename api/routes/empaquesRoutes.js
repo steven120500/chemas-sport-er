@@ -42,18 +42,28 @@ async function guardarYResponder(req, res, e) {
 
 /* ================= ⏰ HORA DE CIERRE =================
    GET: { hoy, horaCierre (la de hoy), horaNormal, cambiadaHoy, corte, cerrado }
-   PUT { horaCierre: 'HH:MM', soloHoy: true|false } (súper usuario): soloHoy cambia solo el día de hoy; si no, la de siempre
+   PUT { horaCierre: 'HH:MM', soloHoy: true|false } (súper usuario o EMPAQUE_HORA_USUARIOS, por defecto Johan): soloHoy cambia solo el día de hoy; si no, la de siempre
    (y quita el cambio de hoy). Avisa por socket 'empaqueConfig'. */
+// 🔑 La hora la cambian el súper usuario o los de EMPAQUE_HORA_USUARIOS (por defecto Johan)
+const sinTildes = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+function puedeCambiarHora(user) {
+  if (!user?.id) return false;
+  if (user.isSuperUser) return true;
+  const lista = (process.env.EMPAQUE_HORA_USUARIOS || 'johan').split(',').map(sinTildes).filter(Boolean);
+  return lista.includes(sinTildes(user.name));
+}
+
 router.get('/config', async (req, res) => {
   try {
-    res.json(await leerConfigEmpaque());
+    res.json({ ...(await leerConfigEmpaque()), puedeEditar: puedeCambiarHora(req.user) });
   } catch (err) {
     enviarError(res, err, 'Error al leer la hora de cierre');
   }
 });
 
-router.put('/config', requireSuper, async (req, res) => {
+router.put('/config', async (req, res) => {
   try {
+    if (!puedeCambiarHora(req.user)) return res.status(403).json({ error: 'Solo Johan o el súper usuario cambian la hora de cierre.' });
     const horaCierre = String(req.body?.horaCierre || '').trim();
     if (!horaValida(horaCierre)) return res.status(400).json({ error: 'Hora inválida (HH:MM).' });
     const hoy = ymdCR();
@@ -67,7 +77,7 @@ router.put('/config', requireSuper, async (req, res) => {
     await doc.save();
     const config = await leerConfigEmpaque();
     req.app.get('io')?.to(ADMIN_ROOM).emit('empaqueConfig', config);
-    res.json(config);
+    res.json({ ...config, puedeEditar: true });
   } catch (err) {
     enviarError(res, err, 'Error al guardar la hora de cierre');
   }
