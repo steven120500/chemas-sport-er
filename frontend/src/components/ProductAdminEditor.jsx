@@ -3,6 +3,8 @@ import { toast } from "react-toastify";
 import { toast as toastHOT } from "react-hot-toast";
 import { FaTimes, FaStore, FaWarehouse, FaBoxOpen, FaPlus, FaTshirt, FaUser, FaCheck } from "react-icons/fa";
 import ModalShell from "./ModalShell";
+import EmpaqueDestino from "./EmpaqueDestino";
+import { EMPAQUE_INICIAL, empaquePayload } from "../utils/empaque"; // 📦 a qué empaque va la venta
 
 const TALLAS_ADULTO = ["S", "M", "L", "XL", "XXL", "3XL", "4XL"];
 const TALLAS_NINO = ["16", "18", "20", "22", "24", "26", "28"];
@@ -117,6 +119,7 @@ export default function ProductAdminEditor({
   const [showBuyerModal, setShowBuyerModal] = useState(false);
   const [confirmCommission, setConfirmCommission] = useState(false); 
   const [buyerName, setBuyerName] = useState("");
+  const [empaque, setEmpaque] = useState(EMPAQUE_INICIAL); // 📦 /empaque: nuevo o uno abierto del cliente
 
   const [localImages, setLocalImages] = useState([]);
 
@@ -313,6 +316,7 @@ export default function ProductAdminEditor({
         sellerName: displayName,
         user: displayName,
         isSale: Boolean(isSale),
+        empaque: isSale ? empaquePayload(empaque, finalCustomer) : null, // 📦
         details: `${clientTag}[ID:${id}] | ${getInventoryChanges().join(" | ")}`, 
       };
       
@@ -344,8 +348,15 @@ export default function ProductAdminEditor({
       }
 
       const dbUpdatedProduct = await res.json();
+      const infoEmpaque = dbUpdatedProduct._empaque; // 📦 resultado de mandarla al empaque
+      delete dbUpdatedProduct._empaque;
       setPurchasedDorsalIdxs([]);
+      setEmpaque(EMPAQUE_INICIAL);
       onSaveSuccess(dbUpdatedProduct);
+      if (isSale && infoEmpaque) {
+        if (infoEmpaque.error) toast.error(`La venta quedó, pero no entró al empaque: ${infoEmpaque.error} Mandala desde el historial.`, { autoClose: 9000 });
+        else toast.info(`📦 ${infoEmpaque.nuevo ? "Empaque nuevo" : "Agregada al empaque"} #${infoEmpaque.numero} · ${infoEmpaque.cliente}`);
+      }
 
       if (isSale) {
         toast.success(etiquetaTienda ? `Venta registrada en ${etiquetaTienda}.` : "Venta registrada correctamente.");
@@ -807,11 +818,11 @@ export default function ProductAdminEditor({
                 <span className="md-big-icon"><FaUser /></span>
                 <span className="md-eyebrow">Venta · Paso 1 de 2</span>
                 <h3 className="md-title">¿Quién compró?</h3>
-                <p className="md-subtitle">Rebajaste existencias del inventario. Ingresá el nombre del cliente para dejarlo registrado.</p>
+                <p className="md-subtitle">Rebajaste existencias del inventario. Ingresá el nombre completo del cliente para dejarlo registrado.</p>
               </div>
 
               <label className="md-field">
-                <span className="md-label">Nombre del cliente</span>
+                <span className="md-label">Nombre completo</span>
                 <input
                   type="text"
                   placeholder="Ej: Emanuel Espinoza"
@@ -849,6 +860,9 @@ export default function ProductAdminEditor({
                   <p className="md-hint">Se rebaja de las impresiones de la Player y la Fan a la vez. Si se anula la venta, se devuelven.</p>
                 </div>
               )}
+
+              {/* 📦 EMPAQUE: nuevo o agregar al que ya tiene abierto este cliente */}
+              <EmpaqueDestino cliente={buyerName} value={empaque} onChange={setEmpaque} />
             </>
           ) : (
             <div className="md-center">
@@ -857,6 +871,9 @@ export default function ProductAdminEditor({
               <h3 className="md-title">Confirmar comisión</h3>
               <p className="md-subtitle">
                 ¿Seguro que hiciste una venta o un cambio{buyerName.trim() ? <> a <b style={{ color: "#000" }}>{buyerName.trim()}</b></> : null}?
+              </p>
+              <p className="md-hint" style={{ marginTop: 8 }}>
+                {empaque.mandar ? (empaque.empaqueId ? "📦 Se agrega a su empaque abierto." : "📦 Va a un empaque nuevo.") : "Sin empaque (ya se entregó)."}
               </p>
             </div>
           )}

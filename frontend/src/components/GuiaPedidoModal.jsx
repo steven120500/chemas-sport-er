@@ -5,6 +5,8 @@
 //   - Mensajero → POST /api/guias (queda en la lista de guías de mensajero) + PDF 4x6
 //   - Correos   → POST /api/correos/generar-guia (guía REAL en Correos, queda en su historial) + PDF oficial
 // y al final anota el número de guía en el pedido (PUT /api/pedidos/:id/guia).
+// 📦 Y desde /empaque con `empaque`: jala cliente, teléfono, camisetas y lo que debe; anota la guía (con sus datos para
+//    reimprimir) en el empaque (PUT /api/empaques/:id/guia).
 // 🛒 También se usa desde Ventas web con `orden` (orden de la tienda online): jala sus datos y dirección,
 //    anota la guía en la orden (POST /api/checkout/admin/ordenes/:id/guia) y, si es Correos, manda el PDF al correo del cliente.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -54,17 +56,27 @@ async function postJSON(url, body, method = "POST") {
   return { res, data };
 }
 
-export default function GuiaPedidoModal({ pedido, orden, onClose, onDone }) {
+export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDone }) {
   const esOrden = Boolean(orden); // 🛒 orden de la tienda online (ya pagada: no debe nada)
+  const esEmpaque = !esOrden && Boolean(empaque); // 📦 empaque de /empaque
   const p = pedido || {};
   const ent = orden?.entrega || {};
-  const saldo = esOrden ? 0 : saldoDe(p); // adelanto + abonos
-  const recogerRaspa = esOrden ? "" : textoRecogerRaspa(p);
-  const guiaActual = esOrden ? orden.guia : p.guia;
-  const [tipo, setTipo] = useState(guiaActual?.tipo || (esOrden && ent.tipo === "mensajero" ? "Mensajero" : "Correos"));
-  const [nombre, setNombre] = useState(esOrden ? `${orden.cliente?.nombre || ""} ${orden.cliente?.apellidos || ""}`.trim() : p.cliente?.nombre || "");
-  const [telefono, setTelefono] = useState(soloDigitos((esOrden ? orden.cliente : p.cliente)?.telefono, 8));
-  const [detalle, setDetalle] = useState(esOrden ? detalleOrden(orden) : "Paquete"); // predeterminado; se puede cambiar
+  const camisetasEmpaque = esEmpaque ? (empaque.items || []).filter((i) => !i.anulada?.at).length : 0;
+  const saldo = esOrden ? 0 : esEmpaque ? (empaque.pago === "debe" ? Number(empaque.monto) || 0 : 0) : saldoDe(p); // adelanto + abonos
+  const recogerRaspa = esOrden || esEmpaque ? "" : textoRecogerRaspa(p);
+  const guiaActual = esOrden ? orden.guia : esEmpaque ? empaque.guia : p.guia;
+  const tipoInicial = guiaActual?.tipo
+    || (esOrden && ent.tipo === "mensajero" ? "Mensajero" : "")
+    || (esEmpaque && empaque.entrega === "mensajero" ? "Mensajero" : "")
+    || "Correos";
+  const [tipo, setTipo] = useState(tipoInicial);
+  const [nombre, setNombre] = useState(esOrden ? `${orden.cliente?.nombre || ""} ${orden.cliente?.apellidos || ""}`.trim() : esEmpaque ? empaque.cliente || "" : p.cliente?.nombre || "");
+  const [telefono, setTelefono] = useState(soloDigitos(esEmpaque ? empaque.telefono : (esOrden ? orden.cliente : p.cliente)?.telefono, 8));
+  const [detalle, setDetalle] = useState(
+    esOrden ? detalleOrden(orden)
+      : esEmpaque && camisetasEmpaque ? `${camisetasEmpaque} ${camisetasEmpaque === 1 ? "camiseta" : "camisetas"}`
+      : "Paquete"
+  ); // predeterminado; se puede cambiar
   const [enviarCorreo, setEnviarCorreo] = useState(true); // solo órdenes web + Correos
   const [generando, setGenerando] = useState(false);
   const [pasoCarga, setPasoCarga] = useState(""); // texto del loading mientras se genera
@@ -256,6 +268,12 @@ export default function GuiaPedidoModal({ pedido, orden, onClose, onDone }) {
           if (mandar && !data.guia?.correoEnviado) toastHOT.error(`La guía se hizo, pero no se pudo mandar el correo: ${data.guia?.correoError || ""}`, { duration: 9000 });
         } else toastHOT.error(`La guía ${numero} se hizo, pero no se pudo anotar en la orden: ${data.error || ""}`);
         toastHOT.success(`Guía ${numero} lista${mandar && res.ok && data.guia?.correoEnviado ? " y enviada al cliente" : ""}`, { id: toastId });
+      } else if (esEmpaque) {
+        setPasoCarga("Anotando la guía en el empaque…");
+        const { res, data } = await postJSON(`/api/empaques/${empaque._id}/guia`, { numero, tipo, datos: r.datos }, "PUT");
+        if (res.ok) onDone(data);
+        else toastHOT.error(`La guía ${numero} se hizo, pero no se pudo anotar en el empaque: ${data.error || ""}`);
+        toastHOT.success(`Guía ${numero} lista: PDF descargado y guardada en Guías`, { id: toastId });
       } else {
         setPasoCarga("Anotando la guía en el pedido…");
         // La guía ya existe y quedó en su lista: si falla anotarla en el pedido, solo se avisa
@@ -289,11 +307,11 @@ export default function GuiaPedidoModal({ pedido, orden, onClose, onDone }) {
     <ModalShell
       onClose={onClose}
       icon={FaTruck}
-      eyebrow={esOrden ? `Orden ${orden.orderNumber}` : `Pedido #${p.numero}`}
+      eyebrow={esOrden ? `Orden ${orden.orderNumber}` : esEmpaque ? `Empaque #${empaque.numero}` : `Pedido #${p.numero}`}
       title="Hacer guía"
       subtitle={guiaActual?.numero
-        ? `Ya tiene la guía ${guiaActual.numero} (${guiaActual.tipo}). Si hacés otra, se reemplaza en ${esOrden ? "la orden" : "el pedido"}.`
-        : esOrden ? `El cliente escogió ${ent.tipo === "mensajero" ? "mensajero" : ent.tipo === "retiro" ? "retiro en tienda" : "Correos"}. Los datos ya vienen puestos.` : "Los datos del pedido ya vienen puestos."}
+        ? `Ya tiene la guía ${guiaActual.numero} (${guiaActual.tipo}). Si hacés otra, se reemplaza en ${esOrden ? "la orden" : esEmpaque ? "el empaque (la vieja queda en /guias: borrala allá si ya no sirve)" : "el pedido"}.`
+        : esEmpaque ? "Los datos del empaque ya vienen puestos." : esOrden ? `El cliente escogió ${ent.tipo === "mensajero" ? "mensajero" : ent.tipo === "retiro" ? "retiro en tienda" : "Correos"}. Los datos ya vienen puestos.` : "Los datos del pedido ya vienen puestos."}
       closeOnBackdrop={false}
       footer={(close) => (
         <>

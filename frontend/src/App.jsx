@@ -38,6 +38,7 @@ import ComoLlegarHome from './components/ComoLlegarHome'; // 📍 franja de la p
 import PagoResultado from './components/PagoResultado'; // 💳 Vuelta desde Tilopay
 import VentasWebPage from './components/VentasWebPage'; // 👑 Ventas de la tienda online (súper admin)
 import SinpesPage from './components/SinpesPage'; // 💸 Validación de SINPEs (correos BCR de Outlook)
+import EmpaquePage from './components/EmpaquePage'; // 📦 Empaque: pedidos por alistar
 import { CartProvider } from './cart/CartContext';
 import { EVENTO_APARTADAS } from './cart/useCart';
 
@@ -719,6 +720,7 @@ function MainApp() {
             <Route path="/admin" element={soloSinpesFuera(<PedidosPage isSuperUser={isSuperUser} user={user} />)} />
             <Route path="/admin/pedidos" element={<Navigate to="/admin" replace />} />
             <Route path="/ventas-web" element={soloSinpesFuera(<VentasWebPage isSuperUser={isSuperUser} puedeVer={isSuperUser || esSoloUsuarioTienda} />)} />
+            <Route path="/empaque" element={soloSinpesFuera(<EmpaquePage isSuperUser={isSuperUser} user={user} />)} />
             <Route path="/sinpes" element={<SinpesPage isSuperUser={isSuperUser} puedeVer={Boolean(user)} />} />
             <Route path="/checkout/resultado" element={<PagoResultado />} />
             <Route path="/ubicacion" element={<UbicacionPage />} />
@@ -960,7 +962,7 @@ function MainApp() {
         {/* 🛒 Panel del carrito (stock y precio en vivo del catálogo) */}
         <CartDrawer products={allProductsForCounts.length > 0 ? allProductsForCounts : products} />
         {/* El WhatsApp para clientes no se muestra en las páginas de administración */}
-        {!anyModalOpen && !['/tienda', '/comisiones', '/guias', '/history', '/admin', '/checkout', '/checkout/resultado', '/ventas-web', '/sinpes'].includes(location.pathname) && <FloatingWhatsapp />}
+        {!anyModalOpen && !['/tienda', '/comisiones', '/guias', '/history', '/admin', '/checkout', '/checkout/resultado', '/ventas-web', '/sinpes', '/empaque'].includes(location.pathname) && <FloatingWhatsapp />}
 
       </div>
     </>
