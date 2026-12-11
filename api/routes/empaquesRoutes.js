@@ -6,6 +6,8 @@ import express from 'express';
 import mongoose from 'mongoose';
 import Empaque, { normCliente } from '../models/Empaque.js';
 import History from '../models/History.js';
+import EmpaqueConfig, { horaValida, leerConfigEmpaque, ymdCR } from '../models/EmpaqueConfig.js';
+import { ADMIN_ROOM } from '../utils/realtime.js';
 import { requireAuth, requireSuper } from '../middleware/auth.js';
 import {
   agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
@@ -37,6 +39,39 @@ async function guardarYResponder(req, res, e) {
   emitirEmpaque(req.app.get('io'), e);
   res.json(conResumen(e));
 }
+
+/* ================= ⏰ HORA DE CIERRE =================
+   GET: { hoy, horaCierre (la de hoy), horaNormal, cambiadaHoy, corte, cerrado }
+   PUT { horaCierre: 'HH:MM', soloHoy: true|false } (súper usuario): soloHoy cambia solo el día de hoy; si no, la de siempre
+   (y quita el cambio de hoy). Avisa por socket 'empaqueConfig'. */
+router.get('/config', async (req, res) => {
+  try {
+    res.json(await leerConfigEmpaque());
+  } catch (err) {
+    enviarError(res, err, 'Error al leer la hora de cierre');
+  }
+});
+
+router.put('/config', requireSuper, async (req, res) => {
+  try {
+    const horaCierre = String(req.body?.horaCierre || '').trim();
+    if (!horaValida(horaCierre)) return res.status(400).json({ error: 'Hora inválida (HH:MM).' });
+    const hoy = ymdCR();
+    const doc = (await EmpaqueConfig.findById('config')) || new EmpaqueConfig({ _id: 'config' });
+    // 🧹 Solo se guardan los cambios de hoy en adelante
+    for (const k of [...doc.dias.keys()]) if (k < hoy) doc.dias.delete(k);
+    if (req.body?.soloHoy) doc.dias.set(hoy, horaCierre);
+    else { doc.horaCierre = horaCierre; doc.dias.delete(hoy); }
+    doc.por = req.user.name;
+    doc.at = new Date();
+    await doc.save();
+    const config = await leerConfigEmpaque();
+    req.app.get('io')?.to(ADMIN_ROOM).emit('empaqueConfig', config);
+    res.json(config);
+  } catch (err) {
+    enviarError(res, err, 'Error al guardar la hora de cierre');
+  }
+});
 
 /* ================= LISTA =================
    vista=abiertos (todos) | entregados (últimos 150). q = cliente, número, camiseta, guía o vendedor. */
@@ -166,6 +201,9 @@ router.delete('/:id/items/:itemId', async (req, res) => {
     if (!e) return;
     const it = e.items.id(req.params.itemId);
     if (!it) return res.status(404).json({ error: 'Esa camiseta ya no está en el empaque.' });
+    // 🔒 Pasada la hora de cierre, lo que entró antes ya no se cambia
+    const { corte, cerrado } = await leerConfigEmpaque();
+    if (cerrado && new Date(it.agregadoAt) < corte) return res.status(409).json({ error: 'Ya pasó la hora de cierre: no se puede cambiar.' });
     const nombre = `${it.camiseta}${it.talla ? ` ${it.talla}` : ''}`;
     it.deleteOne();
     e.cambioAt = new Date();
