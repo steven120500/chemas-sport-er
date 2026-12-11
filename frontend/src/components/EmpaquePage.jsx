@@ -11,11 +11,12 @@ import { io } from "socket.io-client";
 import { toast as toastHOT } from "react-hot-toast";
 import {
   FaBoxOpen, FaSearch, FaSyncAlt, FaCheck, FaRegCopy,
-  FaExclamationTriangle, FaPen, FaTrashAlt, FaUndo, FaTimes, FaChevronLeft, FaClock, FaLock, FaWarehouse,
+  FaExclamationTriangle, FaPen, FaTrashAlt, FaUndo, FaTimes, FaChevronLeft, FaClock, FaLock, FaWarehouse, FaCalendarAlt,
 } from "react-icons/fa";
 import { API_BASE, getToken } from "../authFetch";
 import { cldThumb } from "../cart/useCart";
 import ModalShell from "./ModalShell";
+import { diaBonito } from "../utils/empaque";
 
 const ESTADO = {
   por_alistar: { t: "Por alistar", c: "is-por" },
@@ -23,13 +24,17 @@ const ESTADO = {
   listo: { t: "Listo", c: "is-listo" },
   entregado: { t: "Entregado", c: "is-entregado" },
 };
-// 👈 Solo 3 pestañas: "Por alistar" junta los que no se han empezado y los que van a medias
+// 👈 "Por alistar" junta los que no se han empezado y los que van a medias.
+// 🗓️ "Mayoristas": empaques con día de entrega; solo entran a las otras pestañas cuando ya es su día.
 const TABS = [
   { v: "cambios", t: "Con cambios", corto: "Cambios", icon: FaExclamationTriangle, c: "#dc2626" },
   { v: "por_alistar", t: "Por alistar", corto: "Por alistar", icon: FaBoxOpen, c: "#2563eb" },
   { v: "listo", t: "Alistados", corto: "Alistados", icon: FaCheck, c: "#16a34a" },
+  { v: "mayoristas", t: "Mayoristas", corto: "Mayoristas", icon: FaCalendarAlt, c: "#7c3aed" },
 ];
-const enTab = (e, tab) => {
+const enTab = (e, tab, hoy) => {
+  if (tab === "mayoristas") return Boolean(e.entregaEl);
+  if (e.entregaEl && e.entregaEl > hoy) return false; // todavía no es su día
   if (tab === "cambios") return tieneCambios(e);
   const est = e.resumen?.estado;
   if (tab === "por_alistar") return est === "por_alistar" || est === "alistando";
@@ -87,6 +92,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const [sacando, setSacando] = useState(""); // itemId esperando confirmación para sacarlo
   const [config, setConfig] = useState(null); // ⏰ { hoy, horaCierre, horaNormal, cambiadaHoy }
   const [editHora, setEditHora] = useState(null); // { hora, soloHoy } modal de la hora
+  const [editDia, setEditDia] = useState(null); // 🗓️ { empaque, fecha } cambiar el día de entrega del mayorista
   const [verBodega2, setVerBodega2] = useState(false); // 🏬 modal de lo que hay que traer de Bodega 2
   const [ahora, setAhora] = useState(() => new Date());
 
@@ -186,8 +192,18 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const { conCamisetas, despues } = useMemo(() => {
     let despues = 0;
     const out = [];
+    const hoy = ymdCR(ahora);
     lista.forEach((e) => {
       const items = [];
+      // 🗓️ Mayorista: se ve todo lo que acumuló (sin atrasadas); el día de la entrega, pasado el cierre, solo lo de antes
+      if (e.entregaEl) {
+        activos(e).forEach((i) => {
+          if (e.entregaEl === hoy && cerrado && new Date(i.agregadoAt) >= corte) { despues++; return; }
+          items.push(i);
+        });
+        if (items.length) out.push({ ...e, items, resumen: { ...e.resumen, ...resumenDe(items) } });
+        return;
+      }
       activos(e).forEach((i) => {
         const at = new Date(i.agregadoAt);
         if (cerrado && at >= corte) { despues++; return; } // entró después del cierre: sale mañana
@@ -198,7 +214,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
       if (items.length) out.push({ ...e, items, resumen: { ...e.resumen, ...resumenDe(items) } });
     });
     return { conCamisetas: out, despues };
-  }, [lista, cerrado, corte, desde]);
+  }, [lista, cerrado, corte, desde, ahora]);
 
   // 🏬 Camisetas que hay que traer de Bodega 2 (de lo que se ve y todavía no está alistado)
   const deBodega2 = useMemo(() => conCamisetas.flatMap((e) => e.items
@@ -217,15 +233,16 @@ export default function EmpaquePage({ user, isSuperUser }) {
   };
 
   const conteos = useMemo(() => {
-    const c = { cambios: 0, por_alistar: 0, listo: 0 };
+    const c = { cambios: 0, por_alistar: 0, listo: 0, mayoristas: 0 };
+    const hoy = ymdCR(ahora);
     conCamisetas.forEach((e) => {
-      TABS.forEach((t) => { if (enTab(e, t.v)) c[t.v] = (c[t.v] || 0) + 1; });
+      TABS.forEach((t) => { if (enTab(e, t.v, hoy)) c[t.v] = (c[t.v] || 0) + 1; });
     });
     return c;
-  }, [conCamisetas]);
+  }, [conCamisetas, ahora]);
 
   const visibles = useMemo(() => {
-    const base = tab === "entregados" ? entregados : conCamisetas.filter((e) => enTab(e, tab));
+    const base = tab === "entregados" ? entregados : conCamisetas.filter((e) => enTab(e, tab, ymdCR(ahora)));
     const palabras = q.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/\s+/).filter(Boolean);
     if (!palabras.length) return base;
     return base.filter((e) => {
@@ -233,7 +250,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
         .join(" ").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
       return palabras.every((p) => t.includes(p));
     });
-  }, [tab, conCamisetas, entregados, q]);
+  }, [tab, conCamisetas, entregados, q, ahora]);
 
   // ⎋ Escape cierra la foto grande
   useEffect(() => {
@@ -326,8 +343,12 @@ export default function EmpaquePage({ user, isSuperUser }) {
                     <div className="em-card-main">
                       <span className="em-num">#{e.numero}</span>
                       <h2 className="em-cliente">{e.cliente}</h2>
-                      <div className="em-meta">
-                      </div>
+                      {e.entregaEl && (
+                        <button type="button" className={`em-mayorista ${e.entregaEl <= ymdCR(ahora) ? "is-hoy" : ""}`} title="Cambiar el día de entrega"
+                          onClick={() => setEditDia({ empaque: e, fecha: e.entregaEl })}>
+                          <FaCalendarAlt /> Mayorista · {e.entregaEl === ymdCR(ahora) ? "se entrega hoy" : e.entregaEl < ymdCR(ahora) ? `era el ${diaBonito(e.entregaEl)}` : `entrega ${diaBonito(e.entregaEl)}`}
+                        </button>
+                      )}
                     </div>
                     <span className={`em-pill ${est.c}`}>
                       {est.t}{r.estado !== "entregado" && r.total ? ` ${r.alistadas}/${r.total}` : ""}
@@ -371,7 +392,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                           {quitar && abierto && (
                             <button type="button" className="em-mini is-red" onClick={() => accion(() => api(`/${e._id}/quitada`, { method: "POST", body: { itemId: it._id } }), "Listo, ya no está en el paquete")}>Ya la saqué</button>
                           )}
-                          {!anulada && abierto && !cerrado && (
+                          {!anulada && abierto && (!cerrado || (e.entregaEl && e.entregaEl > ymdCR(ahora))) && (
                             sacando === it._id ? (
                               <span className="em-confirm">
                                 <button type="button" className="em-mini is-red" onClick={() => { setSacando(""); accion(() => api(`/${e._id}/items/${it._id}`, { method: "DELETE" }), "Camiseta sacada del empaque (la venta sigue igual)"); }}>Sacar</button>
@@ -388,10 +409,16 @@ export default function EmpaquePage({ user, isSuperUser }) {
 
                   {e.nota && <p className="em-nota"><b>Observación:</b> {e.nota}</p>}
 
-                  {/* 👈 Sin Datos, Copiar, Enviado ni Historial: solo borrar (súper usuario) */}
-                  {isSuperUser && (
+                  {/* 👈 Sin Datos, Copiar ni Historial. "Entregado" solo en los mayoristas (los normales se van solos al día siguiente); borrar: súper usuario */}
+                  {(isSuperUser || e.entregaEl) && (
                     <div className="em-actions">
-                      <button type="button" className="em-btn is-ghost-red" title="Eliminar empaque" onClick={() => setEditar({ ...e, borrar: true })}><FaTrashAlt /></button>
+                      {e.entregaEl && abierto && (
+                        <button type="button" className="em-btn is-entregar"
+                          onClick={() => accion(() => api(`/${e._id}/entregar`, { method: "POST", body: { entregado: true } }), `#${e.numero} entregado`)}>
+                          <FaCheck /> Entregado
+                        </button>
+                      )}
+                      {isSuperUser && <button type="button" className="em-btn is-ghost-red" title="Eliminar empaque" onClick={() => setEditar({ ...e, borrar: true })}><FaTrashAlt /></button>}
                     </div>
                   )}
                   <small className="em-foot">
@@ -487,6 +514,31 @@ export default function EmpaquePage({ user, isSuperUser }) {
               </li>
             ))}
           </ul>
+        </ModalShell>
+      )}
+
+      {/* 🗓️ DÍA DE ENTREGA DEL MAYORISTA */}
+      {editDia && (
+        <ModalShell size="sm" onClose={() => setEditDia(null)} icon={FaCalendarAlt} eyebrow={`Empaque #${editDia.empaque.numero}`} title="Día de entrega"
+          subtitle={`${editDia.empaque.cliente} · mayorista`}
+          footer={(close) => (
+            <>
+              <button type="button" className="md-btn is-ghost" onClick={async () => {
+                const ok = await accion(() => api(`/${editDia.empaque._id}`, { method: "PUT", body: { entregaEl: "" } }), "Ya no es mayorista: entra al día normal");
+                if (ok) close();
+              }}>Quitar mayorista</button>
+              <button type="button" className="md-btn is-primary" onClick={async () => {
+                if (!editDia.fecha) return toastHOT.error("Escogé un día.");
+                const ok = await accion(() => api(`/${editDia.empaque._id}`, { method: "PUT", body: { entregaEl: editDia.fecha } }), `Se entrega el ${diaBonito(editDia.fecha)}`);
+                if (ok) close();
+              }}><FaCheck /> Guardar</button>
+            </>
+          )}>
+          <label className="md-field">
+            <span className="md-label">Día de entrega · {diaBonito(editDia.fecha)}</span>
+            <input type="date" className="md-input" value={editDia.fecha} onChange={(ev) => setEditDia((d) => ({ ...d, fecha: ev.target.value }))} />
+          </label>
+          <p className="md-hint">Hasta ese día sale solo en “Mayoristas”. Ese día entra también a “Por alistar” y le aplica la hora de cierre.</p>
         </ModalShell>
       )}
 

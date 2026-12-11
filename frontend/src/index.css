@@ -5003,6 +5003,12 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 .em-cerrado { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 14px; border: 1.5px solid #fecaca; background: #fef2f2; color: #991b1b; font-size: 13px; font-weight: 600; }
 .em-cerrado svg { flex: none; margin-top: 2px; }
 .em-tag.is-atrasada { background: #fef3c7; color: #92400e; }
+/* 🗓️ Mayorista */
+.ed-mayorista { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #f5f3ff; border: 1px solid #ddd6fe; }
+.em-page .em-mayorista { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 4px 10px; border-radius: 9999px; border: 0; background: #ede9fe; color: #5b21b6; font-size: 11px; font-weight: 800; }
+.em-page .em-mayorista:hover { transform: none; border: 0; background: #ddd6fe; }
+.em-page .em-mayorista.is-hoy { background: #7c3aed; color: #fff; }
+.em-page .em-btn.is-entregar { background: #7c3aed; border-color: #7c3aed; color: #fff; }
 /* 🏬 Burbuja Bodega 2 */
 .em-page .em-b2 { position: fixed; z-index: 61; right: 18px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 16px 0 14px; border-radius: 9999px; border: 0; background: #0f2d5c; color: #fff; font-size: 12px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; box-shadow: 0 12px 28px rgba(15,45,92,.35); }
 .em-page .em-b2:hover { transform: scale(1.04); border: 0; }

@@ -124,7 +124,10 @@ router.get('/sugerencias', async (req, res) => {
     const q = normCliente(req.query.q || '');
     const palabras = q.split(' ').filter((p) => p.length >= 2);
     if (!palabras.length) return res.json([]);
-    const abiertos = await Empaque.find({ estado: 'Abierto' }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, items: 1, guia: 1, cambioAt: 1 }).lean();
+    const todos = await Empaque.find({ estado: 'Abierto' }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, entregaEl: 1, items: 1, guia: 1, cambioAt: 1 }).lean();
+    // 🗓️ Un mayorista cuyo día de entrega ya cerró no recibe más: lo nuevo va a otro empaque (el de la otra semana)
+    const { hoy, cerrado } = await leerConfigEmpaque();
+    const abiertos = todos.filter((e) => !e.entregaEl || e.entregaEl > hoy || (e.entregaEl === hoy && !cerrado));
     const puntuados = abiertos
       .map((e) => {
         const suyas = (e.clienteNorm || '').split(' ');
@@ -219,8 +222,9 @@ router.delete('/:id/items/:itemId', async (req, res) => {
     const it = e.items.id(req.params.itemId);
     if (!it) return res.status(404).json({ error: 'Esa camiseta ya no está en el empaque.' });
     // 🔒 Pasada la hora de cierre, lo que entró antes ya no se cambia
-    const { corte, cerrado } = await leerConfigEmpaque();
-    if (cerrado && new Date(it.agregadoAt) < corte) return res.status(409).json({ error: 'Ya pasó la hora de cierre: no se puede cambiar.' });
+    const { corte, cerrado, hoy } = await leerConfigEmpaque();
+    const mayoristaFuturo = e.entregaEl && e.entregaEl > hoy; // 🗓️ todavía no es su día: se puede cambiar
+    if (cerrado && !mayoristaFuturo && new Date(it.agregadoAt) < corte) return res.status(409).json({ error: 'Ya pasó la hora de cierre: no se puede cambiar.' });
     const nombre = `${it.camiseta}${it.talla ? ` ${it.talla}` : ''}`;
     it.deleteOne();
     e.cambioAt = new Date();

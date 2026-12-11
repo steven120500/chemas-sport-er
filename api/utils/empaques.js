@@ -99,6 +99,7 @@ export function datosEmpaque(body = {}) {
   if (body.pago !== undefined && PAGOS.includes(body.pago)) out.pago = body.pago;
   if (body.monto !== undefined) out.monto = Math.max(0, parseInt(String(body.monto).replace(/\D/g, ''), 10) || 0);
   if (body.nota !== undefined) out.nota = str(body.nota, 500);
+  if (body.entregaEl !== undefined) out.entregaEl = /^\d{4}-\d{2}-\d{2}$/.test(String(body.entregaEl || '')) ? body.entregaEl : ''; // 🗓️ mayorista
   if (out.pago && out.pago !== 'debe') out.monto = 0;
   return out;
 }
@@ -135,6 +136,9 @@ export async function agregarVentasAEmpaque({ destino = {}, logs = [], por = '',
     const extra = datosEmpaque({ telefono: destino.nuevo?.telefono, nota: destino.nuevo?.nota });
     if (extra.telefono && !empaque.telefono) empaque.telefono = extra.telefono;
     if (extra.nota && !(empaque.nota || '').includes(extra.nota)) empaque.nota = str(empaque.nota ? `${empaque.nota} · ${extra.nota}` : extra.nota, 500);
+    // 🗓️ Si al agregar la marcan como mayorista y el empaque no tenía día, se le pone
+    const dia = datosEmpaque({ entregaEl: destino.nuevo?.entregaEl }).entregaEl;
+    if (dia && !empaque.entregaEl) empaque.entregaEl = dia;
   } else {
     const datos = datosEmpaque(destino.nuevo || {});
     const cliente = datos.cliente || clienteDeVenta(nuevas[0]) || 'Cliente';

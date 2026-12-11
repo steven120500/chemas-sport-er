@@ -2,14 +2,13 @@
 // 📦 "¿A qué empaque va?" — lo usan el modal de venta (ProductAdminEditor) y "Mandar a empaque" de /history.
 // Con el nombre del cliente busca empaques ABIERTOS parecidos (GET /api/empaques/sugerencias) para agregar ahí
 // la camiseta en vez de crear otro (así no depende de cómo se escribió el nombre).
-// ⚠️ Estilos en index.css (sección "EMPAQUE", clases ed-*). Valor: { mandar, empaqueId, nota }; onChange = setState.
+// ⚠️ Estilos en index.css (sección "EMPAQUE", clases ed-*). Valor: { mandar, empaqueId, nota, mayorista, entregaEl }; onChange = setState.
 import { useEffect, useRef, useState } from "react";
-import { FaBoxOpen, FaPlus } from "react-icons/fa";
+import { FaBoxOpen, FaPlus, FaCalendarAlt } from "react-icons/fa";
 import { API_BASE } from "../authFetch";
-import { EMPAQUE_INICIAL } from "../utils/empaque";
+import { EMPAQUE_INICIAL, diaBonito, proximoJueves, ymdCR } from "../utils/empaque";
 
 const norm = (s = "") => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
-const ENTREGA_TXT = { tienda: "recoge", mensajero: "mensajero", correos: "Correos" };
 
 export default function EmpaqueDestino({ cliente, value, onChange, permitirApagar = true }) {
   const v = value || EMPAQUE_INICIAL;
@@ -79,7 +78,7 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
                       <b>Agregar a #{e.numero} · {e.cliente}</b>
                       <small>
                         {r.total || 0} {r.total === 1 ? "camiseta" : "camisetas"} · {r.alistadas || 0} alistadas
-                        {e.entrega ? ` · ${ENTREGA_TXT[e.entrega]}` : ""}{e.guia?.numero ? ` · guía ${e.guia.numero}` : ""}
+                        {e.entregaEl ? ` · 🗓️ mayorista, entrega ${diaBonito(e.entregaEl)}` : ""}
                       </small>
                     </span>
                   </button>
@@ -92,6 +91,27 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
             </div>
           )}
           {buscando && !sugerencias.length && <small className="ed-ayuda">Buscando empaques abiertos…</small>}
+
+          {/* 🗓️ Mayorista: acumula toda la semana y se entrega el día que se escoja (solo para un empaque nuevo) */}
+          {!v.empaqueId && (
+            <div className="ed-mayorista">
+              <label className="md-switch">
+                <span className="md-switch-text">
+                  <b><FaCalendarAlt style={{ marginRight: 6, verticalAlign: -2 }} />Mayorista · entrega programada</b>
+                  <small>Junta las ventas de la semana en este empaque y se entrega el día que escojás.</small>
+                </span>
+                <input type="checkbox" checked={Boolean(v.mayorista)}
+                  onChange={(e) => set({ mayorista: e.target.checked, entregaEl: e.target.checked ? v.entregaEl || proximoJueves() : v.entregaEl })} />
+                <span className="md-track" style={{ "--on": "#7c3aed" }} />
+              </label>
+              {v.mayorista && (
+                <label className="md-field">
+                  <span className="md-label">Día de entrega · {diaBonito(v.entregaEl || proximoJueves())}</span>
+                  <input type="date" className="md-input" min={ymdCR()} value={v.entregaEl || proximoJueves()} onChange={(e) => set({ entregaEl: e.target.value })} />
+                </label>
+              )}
+            </div>
+          )}
 
           {/* 📝 La observación aparece en la tarjeta del empaque */}
           <label className="md-field">

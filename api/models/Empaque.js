@@ -38,6 +38,8 @@ const empaqueSchema = new mongoose.Schema(
     pago:        { type: String, enum: ['', 'cancelado', 'debe'], default: '' },
     monto:       { type: Number, default: 0 }, // lo que debe (si pago = debe)
     nota:        { type: String, default: '' },
+    // 🗓️ Mayorista: acumula ventas toda la semana y se entrega el día escogido ('YYYY-MM-DD'; '' = empaque normal del día)
+    entregaEl:   { type: String, default: '' },
     items:       { type: [itemSchema], default: [] },
     guia: {
       type: {
