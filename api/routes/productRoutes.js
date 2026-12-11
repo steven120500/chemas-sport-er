@@ -538,13 +538,13 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
     }
 
     // 📦 EMPAQUE: la venta entra sola a un empaque nuevo o a uno abierto del mismo cliente (no toca stock).
-    // body.empaque = { empaqueId } | { nuevo: { cliente, telefono, entrega, pago, monto } }. Si falla, la venta igual queda.
+    // body.empaque = { empaqueId?, nuevo: { cliente, telefono, nota } } (con empaqueId: suma la nota y pone el teléfono si no tenía). Si falla, la venta igual queda.
     const pedidoEmpaque = req.body.empaque;
     if (esVenta && historyDoc && pedidoEmpaque && typeof pedidoEmpaque === 'object') {
       try {
         const empaqueId = /^[a-f\d]{24}$/i.test(String(pedidoEmpaque.empaqueId || '')) ? pedidoEmpaque.empaqueId : null;
         const r = await agregarVentasAEmpaque({
-          destino: empaqueId ? { empaqueId } : { nuevo: { ...(pedidoEmpaque.nuevo || {}), cliente: pedidoEmpaque.nuevo?.cliente || clienteFinal } },
+          destino: empaqueId ? { empaqueId, nuevo: pedidoEmpaque.nuevo || {} } : { nuevo: { ...(pedidoEmpaque.nuevo || {}), cliente: pedidoEmpaque.nuevo?.cliente || clienteFinal } },
           logs: [historyDoc.toObject()],
           por: user,
           io,

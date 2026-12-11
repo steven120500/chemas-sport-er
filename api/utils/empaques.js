@@ -63,14 +63,13 @@ export function resumenEmpaque(e) {
   const items = e?.items || [];
   const activos = items.filter((i) => !i.anulada?.at);
   const alistadas = activos.filter((i) => i.alistado?.at).length;
-  const porQuitar = items.filter((i) => i.anulada?.at && i.alistado?.at && !i.quitada?.at).length;
+  const porQuitar = 0; // ❌ las anuladas ya no se muestran (se sacan del empaque al anular)
   const nuevas = activos.filter((i) => i.nueva && !i.alistado?.at).length;
   let estado = 'por_alistar';
   if (e?.estado === 'Entregado') estado = 'entregado';
   else if (activos.length && alistadas === activos.length && !porQuitar) estado = 'listo';
   else if (alistadas > 0 || porQuitar) estado = 'alistando';
-  // 🧾 La guía se hizo con otra cantidad de camisetas (agregaron o anularon después): revisar el monto
-  const guiaDesactualizada = Boolean(e?.guia?.numero && typeof e.guia.camisetas === 'number' && e.guia.camisetas !== activos.length);
+  const guiaDesactualizada = false; // 🧾 la guía ya no se maneja en /empaque
   return { total: activos.length, alistadas, porQuitar, nuevas, estado, guiaDesactualizada };
 }
 
@@ -132,6 +131,10 @@ export async function agregarVentasAEmpaque({ destino = {}, logs = [], por = '',
     empaque = await Empaque.findById(destino.empaqueId);
     if (!empaque) throw Object.assign(new Error('Ese empaque ya no existe.'), { status: 404 });
     if (empaque.estado === 'Entregado') throw Object.assign(new Error(`El empaque #${empaque.numero} ya se entregó. Hacé uno nuevo.`), { status: 409 });
+    // 📝 Lo que escribieron en la venta: la nota se suma (sin repetir) y el teléfono solo si no tenía
+    const extra = datosEmpaque({ telefono: destino.nuevo?.telefono, nota: destino.nuevo?.nota });
+    if (extra.telefono && !empaque.telefono) empaque.telefono = extra.telefono;
+    if (extra.nota && !(empaque.nota || '').includes(extra.nota)) empaque.nota = str(empaque.nota ? `${empaque.nota} · ${extra.nota}` : extra.nota, 500);
   } else {
     const datos = datosEmpaque(destino.nuevo || {});
     const cliente = datos.cliente || clienteDeVenta(nuevas[0]) || 'Cliente';
@@ -157,25 +160,29 @@ export async function agregarVentasAEmpaque({ destino = {}, logs = [], por = '',
   return { empaque, agregadas: filas.length, repetidas: repetidas.size };
 }
 
-/** ❌ La venta se anuló: sus camisetas quedan tachadas ("QUITAR" si ya estaban alistadas) */
+/** ❌ La venta se anuló: sus camisetas salen del empaque. Si se queda sin camisetas, se borra el empaque. */
 export async function marcarVentaAnulada(historyId, por = '', io) {
   try {
     const id = String(historyId || '');
     if (!id) return;
     const empaques = await Empaque.find({ 'items.historyId': id });
     for (const e of empaques) {
-      let n = 0;
-      e.items.forEach((it) => {
-        if (it.historyId === id && !it.anulada?.at) { it.anulada = { por, at: new Date() }; n++; }
-      });
+      const antes = e.items.length;
+      e.items = e.items.filter((it) => it.historyId !== id);
+      const n = antes - e.items.length;
       if (!n) continue;
+      if (!e.items.some((it) => !it.anulada?.at)) {
+        await Empaque.deleteOne({ _id: e._id });
+        emitirEmpaqueEliminado(io, e._id);
+        continue;
+      }
       e.cambioAt = new Date();
       e.eventos.push({ texto: `Venta anulada: ${n} ${n === 1 ? 'camiseta' : 'camisetas'} fuera del empaque`, por, at: new Date() });
       await e.save();
       emitirEmpaque(io, e);
     }
   } catch (err) {
-    console.error('📦 No se pudo marcar la venta anulada en el empaque:', err.message);
+    console.error('📦 No se pudo sacar la venta anulada del empaque:', err.message);
   }
 }
 

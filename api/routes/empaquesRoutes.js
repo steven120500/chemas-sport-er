@@ -102,7 +102,7 @@ router.post('/desde-historial', async (req, res) => {
     if (!ventas.length) return res.status(400).json({ error: 'Esos registros no son ventas.' });
     const empaqueId = mongoose.isValidObjectId(req.body?.empaqueId) ? req.body.empaqueId : null;
     const r = await agregarVentasAEmpaque({
-      destino: empaqueId ? { empaqueId } : { nuevo: req.body?.nuevo || {} },
+      destino: empaqueId ? { empaqueId, nuevo: req.body?.nuevo || {} } : { nuevo: req.body?.nuevo || {} },
       logs: ventas,
       por: req.user.name,
       io: req.app.get('io'),
