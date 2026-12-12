@@ -73,6 +73,7 @@ const corteDelDia = (ymd, hora) => {
   const [h, m] = (/^\d{2}:\d{2}$/.test(hora || "") ? hora : HORA_DEFAULT).split(":").map(Number);
   return new Date(Date.UTC(y, mo - 1, d, h + 6, m));
 };
+const diaSemana = (ymd) => new Date(`${ymd}T12:00:00Z`).getUTCDay();
 const sinTildes = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const ENTREGA_TXT = { tienda: "Recoge en tienda", mensajero: "Mensajero", correos: "Correos" };
 const horaBonita = (hora) => {
@@ -201,19 +202,38 @@ export default function EmpaquePage({ user, isSuperUser }) {
   }, [ahora, config?.hoy]);
   const horaHoy = config?.hoy === ymdCR(ahora) ? config.horaCierre : config?.horaNormal || HORA_DEFAULT;
   const puedeHora = Boolean(isSuperUser || config?.puedeEditar); // 🔑 lo decide el backend (EMPAQUE_HORA_USUARIOS)
-  const { corte, cerrado } = useMemo(() => corteDe(horaHoy, ahora), [horaHoy, ahora]);
   const hoy = ymdCR(ahora);
   const diaVer = dia && dia !== hoy ? dia : hoy;
   const esHoy = diaVer === hoy;
+  // 📅 Fin de semana: los días de diasSinCierre (sábado y domingo) no cierran, salvo que les pongan hora "Solo hoy".
+  //    El viernes cierra a su hora y la tanda que abre sigue hasta el cierre del lunes.
+  const sinCierre = useMemo(() => config?.diasSinCierre ?? [6, 0], [config?.diasSinCierre]);
+  const tieneCierre = useCallback((ymd) => Boolean(config?.dias?.[ymd]) || !sinCierre.includes(diaSemana(ymd)), [config?.dias, sinCierre]);
   // ⏰ Hora de cierre de cualquier día (los cambios "solo ese día" se guardan 14 días; si no, la de siempre)
-  const horaDe = useCallback((ymd) => (ymd === hoy ? horaHoy
-    : config?.hoy && ymdMas(config.hoy, -1) === ymd && config.horaAyer ? config.horaAyer
-    : config?.dias?.[ymd] || config?.horaNormal || HORA_DEFAULT), [hoy, horaHoy, config]);
-  const horaAyer = horaDe(ymdMas(diaVer, -1));
-  // ⏪ La tanda del día va del cierre del día anterior al cierre de ese día
-  const desde = useMemo(() => corteDelDia(ymdMas(diaVer, -1), horaAyer), [diaVer, horaAyer]);
-  const hasta = useMemo(() => (esHoy ? corte : corteDelDia(diaVer, horaDe(diaVer))), [esHoy, corte, diaVer, horaDe]);
+  const horaDe = useCallback((ymd) => (ymd === hoy ? horaHoy : config?.dias?.[ymd] || config?.horaNormal || HORA_DEFAULT), [hoy, horaHoy, config]);
+  const cierreAntes = useCallback((ymd) => {
+    let d = ymdMas(ymd, -1);
+    for (let i = 0; i < 7 && !tieneCierre(d); i++) d = ymdMas(d, -1);
+    return d;
+  }, [tieneCierre]);
+  const cierreDesde = useCallback((ymd) => {
+    let d = ymd;
+    for (let i = 0; i < 7 && !tieneCierre(d); i++) d = ymdMas(d, 1);
+    return d;
+  }, [tieneCierre]);
+  const hoyCierra = tieneCierre(hoy);
+  const corteHoy = useMemo(() => corteDe(horaHoy, ahora), [horaHoy, ahora]);
+  const cerrado = hoyCierra && corteHoy.cerrado;
+  const corte = corteHoy.corte;
+  const proximo = cierreDesde(hoy); // hoy, o el lunes si hoy no cierra
+  // ⏪ La tanda del día va del cierre anterior (ayer, o el viernes) al cierre de ese día (o el lunes, si ese día no cierra)
+  const diaAnterior = cierreAntes(diaVer);
+  const diaCierre = cierreDesde(diaVer);
+  const horaAyer = horaDe(diaAnterior);
+  const desde = useMemo(() => corteDelDia(diaAnterior, horaAyer), [diaAnterior, horaAyer]);
+  const hasta = useMemo(() => (esHoy && hoyCierra ? corte : corteDelDia(diaCierre, horaDe(diaCierre))), [esHoy, hoyCierra, corte, diaCierre, horaDe]);
   const diaCerrado = ahora >= hasta;
+  const nombreAnterior = diaAnterior === ymdMas(diaVer, -1) ? (esHoy ? "de ayer" : `del ${diaBonito(diaAnterior)}`) : `del ${diaBonito(diaAnterior)}`;
 
   // 📦 Lo del día va del cierre del día anterior al cierre de ese día (hoy antes del cierre, hasta ahora). Sin anuladas.
   //    Hoy, lo de días anteriores: si no se alistó (o se alistó hoy) sale como ATRASADA; si se alistó antes, ya no se muestra.
@@ -225,7 +245,8 @@ export default function EmpaquePage({ user, isSuperUser }) {
       const items = [];
       // 🗓️ Mayorista: se ve todo lo que acumuló (sin atrasadas); el día de la entrega, pasado el cierre, solo lo de antes
       if (e.entregaEl) {
-        const corteSuyo = corteDelDia(e.entregaEl, horaDe(e.entregaEl));
+        const diaSuyo = cierreDesde(e.entregaEl);
+        const corteSuyo = corteDelDia(diaSuyo, horaDe(diaSuyo));
         activos(e).forEach((i) => {
           if (ahora >= corteSuyo && new Date(i.agregadoAt) >= corteSuyo) { if (e.entregaEl === diaVer) despues++; return; }
           items.push(i);
@@ -246,7 +267,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
       if (items.length) out.push({ ...e, items, resumen: { ...e.resumen, ...resumenDe(items) } });
     });
     return { conCamisetas: out, despues };
-  }, [lista, desde, hasta, esHoy, diaVer, horaDe, ahora]);
+  }, [lista, desde, hasta, esHoy, diaVer, horaDe, cierreDesde, ahora]);
 
   // 🧑‍🔧 Empacadores (vienen de la config). Todos ven todo; arranca en "Todos".
   const empacadores = useMemo(() => config?.empacadores || ["Ulises", "Johan"], [config?.empacadores]);
@@ -337,17 +358,20 @@ export default function EmpaquePage({ user, isSuperUser }) {
             <h1 className="em-title">Empaque</h1>
             <p className="em-sub">
               {esHoy
-                ? <>Lo de hoy: lo que entró desde el cierre de ayer ({horaBonita(horaAyer)}) {cerrado ? `hasta las ${horaBonita(horaHoy)}` : "hasta ahora"}. Marcá cada camiseta cuando ya esté en el paquete.</>
-                : <>Lo del {diaBonito(diaVer)}: lo que entró del cierre del {diaBonito(ymdMas(diaVer, -1))} ({horaBonita(horaAyer)}) al cierre del {diaBonito(diaVer)} ({horaBonita(horaDe(diaVer))}).</>}
+                ? <>Lo de hoy: lo que entró desde el cierre {nombreAnterior} ({horaBonita(horaAyer)}) {cerrado ? `hasta las ${horaBonita(horaHoy)}` : "hasta ahora"}. Marcá cada camiseta cuando ya esté en el paquete.</>
+                : <>Lo del {diaBonito(diaVer)}: lo que entró del cierre {nombreAnterior} ({horaBonita(horaAyer)}) al cierre del {diaBonito(diaCierre)} ({horaBonita(horaDe(diaCierre))}).</>}
             </p>
           </div>
           <div className="em-head-btns">
             {/* ⏰ Hora de cierre de hoy (solo Johan o el súper usuario: solo hoy o la de siempre) */}
             <button type="button" className={`em-hora ${cerrado ? "is-cerrado" : ""}`}
               title={puedeHora ? "Cambiar la hora de cierre" : "Hora de cierre de hoy"}
-              onClick={() => (puedeHora ? setEditHora({ hora: horaHoy, soloHoy: true }) : toastHOT(`Hoy se cierra a las ${horaBonita(horaHoy)}. Solo Johan o el súper usuario la cambian.`, { icon: "⏰" }))}>
+              onClick={() => (puedeHora ? setEditHora({ hora: horaHoy, soloHoy: true })
+                : toastHOT(hoyCierra ? `Hoy se cierra a las ${horaBonita(horaHoy)}. Solo Johan o el súper usuario la cambian.` : `Hoy no hay cierre: el próximo es el ${diaBonito(proximo)} a las ${horaBonita(horaDe(proximo))}.`, { icon: "⏰" }))}>
               {cerrado ? <FaLock /> : <FaClock />}
-              <span><small>{cerrado ? "Cerrado desde" : "Cierra hoy"}</small><b>{horaBonita(horaHoy)}</b></span>
+              {hoyCierra
+                ? <span><small>{cerrado ? "Cerrado desde" : "Cierra hoy"}</small><b>{horaBonita(horaHoy)}</b></span>
+                : <span><small>Hoy sin cierre · cierra</small><b>{diaBonito(proximo)} {horaBonita(horaDe(proximo))}</b></span>}
               {puedeHora && <FaPen className="em-hora-pen" aria-hidden="true" />}
             </button>
             <button type="button" className="em-icon-btn" onClick={cargar} title="Actualizar"><FaSyncAlt /></button>
@@ -389,6 +413,16 @@ export default function EmpaquePage({ user, isSuperUser }) {
           }}>
             <FaUserCheck /> {conteoQuien.sin === 1 ? "Hay 1 empaque sin empacador" : `Hay ${conteoQuien.sin} empaques sin empacador`}. Tocá aquí para repartirlos entre {empacadores.join(" y ")}.
           </button>
+        )}
+
+        {/* 📅 Fin de semana: hoy no cierra, se empaca lo que haya y la tanda sigue hasta el próximo cierre */}
+        {esHoy && !hoyCierra && (
+          <div className="em-cerrado is-futuro">
+            <FaCalendarAlt />
+            <span>
+              <b>Hoy no hay cierre.</b> Se empaca lo que haya: la tanda que abrió el {diaBonito(diaAnterior)} a las {horaBonita(horaAyer)} sigue abierta hasta el {diaBonito(proximo)} a las {horaBonita(horaDe(proximo))}.
+            </span>
+          </div>
         )}
 
         {esHoy && cerrado && (
@@ -707,6 +741,8 @@ export default function EmpaquePage({ user, isSuperUser }) {
           </div>
           <p className="md-hint">
             Normalmente cierra a las {horaBonita(config?.horaNormal)}{config?.cambiadaHoy ? ` · hoy está cambiada a las ${horaBonita(config.horaCierre)}` : ""}.
+            {!hoyCierra && " Hoy es fin de semana y no tiene cierre: si ponés una hora «Solo hoy», hoy sí cierra a esa hora."}
+            {" Sábado y domingo no cierran: lo del viernes después del cierre sigue hasta el cierre del lunes."}
           </p>
         </ModalShell>
       )}
