@@ -4,6 +4,7 @@ import { toast as toastHOT } from "react-hot-toast";
 import { FaTimes, FaStore, FaWarehouse, FaBoxOpen, FaPlus, FaTshirt, FaUser, FaCheck } from "react-icons/fa";
 import ModalShell from "./ModalShell";
 import EmpaqueDestino from "./EmpaqueDestino";
+import { noEsCamiseta } from "../utils/comisionable"; // 💰 llaveros y LEGO no comisionan
 import { EMPAQUE_INICIAL, empaquePayload, faltaEmpaque } from "../utils/empaque"; // 📦 a qué empaque va la venta
 
 const TALLAS_ADULTO = ["S", "M", "L", "XL", "XXL", "3XL", "4XL"];
@@ -217,9 +218,8 @@ export default function ProductAdminEditor({
     return changes;
   };
 
+  // 🔑 Llaveros y LEGO también abren la venta (se registran y van a empaque); llaveros y LEGO no comisionan (utils/comisionable.js)
   const checkHasDeduction = () => {
-    if (isLlavero) return false;
-
     let decreased = false;
     const baseTienda = viewProduct?.tienda || product?.tienda || {};
     const baseStock = viewProduct?.stock || product?.stock || {};
@@ -235,7 +235,6 @@ export default function ProductAdminEditor({
 
   // Cuántas camisetas se están rebajando (sumando Tienda, Bodega 1 y Bodega 2)
   const contarUnidadesRebajadas = () => {
-    if (isLlavero) return 0;
     const baseTienda = viewProduct?.tienda || product?.tienda || {};
     const baseStock = viewProduct?.stock || product?.stock || {};
     const baseBodega = viewProduct?.bodega || product?.bodega || {};
@@ -881,6 +880,7 @@ export default function ProductAdminEditor({
               </p>
               <p className="md-hint" style={{ marginTop: 8 }}>
                 {empaque.mandar ? (empaque.empaqueId ? "📦 Se agrega a su empaque abierto." : "📦 Va a un empaque nuevo.") : "Sin empaque (ya se entregó)."}
+                {noEsCamiseta({ type: editedType }) && <><b>💰 No comisiona</b> (llaveros y LEGO no comisionan). </>}
                 {empaque.mandar && !empaque.guiaYa && ({ mensajero: " 🛵 Mensajero: la guía se hace en /guias.", correos: " 📮 Correos: la guía se hace en /guias.", tienda: " 🏬 Recoge en tienda.", despues: " ⏳ Entrega sin definir." }[empaque.entrega] || "")}
               </p>
             </div>

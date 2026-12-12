@@ -539,7 +539,7 @@ export default function ComisionesPage({ isSuperUser = false, user = null }) {
       const noEsVenta = /elimin|cre[oó]|ajust|actualiz|edit/.test(actionStr) || detailsStr.includes("ajuste");
       const esVenta = !noEsVenta && (actionStr.includes("vend") || parsed.unidadesReales > 0);
       return { ...log, ...parsed, esVenta };
-    }).filter((v) => v.esVenta && v.totalUnidades > 0 && esComisionable(v)); // 🔑 llaveros no comisionan
+    }).filter((v) => v.esVenta && v.totalUnidades > 0 && esComisionable(v)); // 💰 llaveros y LEGO no comisionan
 
     return procesadas.sort((a, b) => {
       const tA = a.date ? new Date(a.date).getTime() : 0;

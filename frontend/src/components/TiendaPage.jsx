@@ -13,7 +13,7 @@ import { io } from "socket.io-client";
 import { getToken } from "../authFetch";
 
 import { nombreAtendio } from "../utils/atendio";
-import { esLlavero } from "../utils/comisionable";
+import { esComisionable } from "../utils/comisionable";
 const API_BASE = "https://chemas-sport-er-backend.onrender.com";
 const PENDIENTES_STORAGE_KEY = "chemasport_tienda_ventas_pendientes_v1";
 
@@ -595,7 +595,7 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
             v.esIngresoExtra ||
             v.ubicacion === "Ingreso / Abono" ||
             (Array.isArray(v.items) && v.items[0]?.tienda === "Ingreso / Abono");
-          if (esAbono || esLlavero(v)) return; // 🔑 llaveros tampoco cuentan como prendas (no comisionan)
+          if (esAbono || !esComisionable(v)) return; // 💰 llaveros y LEGO no cuentan como prendas (no comisionan)
           totalPrendas += Number(v.totalUnidades || 1);
         });
       }
