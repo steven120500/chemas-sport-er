@@ -3,7 +3,12 @@
 //            "" = empaque nuevo; id = agregar a ese. buscando = se están buscando sus empaques (no deja registrar).
 // entrega: "" = sin escoger · "mensajero" | "correos" · "tienda" (recoge) · "despues" (sin definir). La guía siempre se hace desde /guias.
 // guiaYa = el empaque escogido ya tiene guía (no se pregunta la entrega).
-export const EMPAQUE_INICIAL = { mandar: true, empaqueId: null, nota: "", mayorista: false, entregaEl: "", entrega: "", buscando: false, guiaYa: "" };
+export const EMPAQUE_INICIAL = { mandar: true, empaqueId: null, nota: "", mayorista: false, sinFecha: false, entregaEl: "", entrega: "", buscando: false, guiaYa: "" };
+
+/** 🗓️ Mayorista SIN FECHA (no se sabe cuándo lo pide el cliente): se guarda como un día lejano, así junta ventas y
+ *  sale solo en "Mayoristas" hasta que en /empaque lo manden a empacar (le ponen hoy u otro día). Igual en el backend. */
+export const SIN_FECHA = "9999-12-31";
+export const esSinFecha = (ymd) => ymd === SIN_FECHA;
 
 /** 🚦 Qué falta escoger en "Mandar a empaque" ('' = todo bien) */
 export function faltaEmpaque(v) {
@@ -28,6 +33,7 @@ export function proximoJueves(d = new Date()) {
 /** "jue 18-dic" */
 export const diaBonito = (ymd) => {
   if (!ymd) return "";
+  if (ymd === SIN_FECHA) return "sin fecha";
   const d = new Date(`${ymd}T12:00:00Z`);
   const dia = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"][d.getUTCDay()];
   const mes = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"][d.getUTCMonth()];
@@ -39,7 +45,7 @@ export const diaBonito = (ymd) => {
 export function empaquePayload(v, cliente) {
   if (!v?.mandar) return null;
   const entrega = ["mensajero", "correos", "tienda"].includes(v.entrega) ? v.entrega : undefined; // "despues" = no se toca
-  const nuevo = { cliente: (cliente || "").trim(), nota: (v.nota || "").trim(), entregaEl: v.mayorista && !v.empaqueId ? v.entregaEl || proximoJueves() : "", entrega };
+  const nuevo = { cliente: (cliente || "").trim(), nota: (v.nota || "").trim(), entregaEl: v.mayorista && !v.empaqueId ? (v.sinFecha ? SIN_FECHA : v.entregaEl || proximoJueves()) : "", entrega };
   return v.empaqueId ? { empaqueId: v.empaqueId, nuevo } : { nuevo };
 }
 

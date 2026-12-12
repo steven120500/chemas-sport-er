@@ -23,7 +23,7 @@ import {
 import { API_BASE, getToken } from "../authFetch";
 import { cldThumb } from "../cart/useCart";
 import ModalShell from "./ModalShell";
-import { diaBonito, puedeEditarEmpaque } from "../utils/empaque";
+import { diaBonito, esSinFecha, puedeEditarEmpaque, SIN_FECHA } from "../utils/empaque";
 import { generarPdfMensajero, generarPdfOficialCorreos } from "../utils/guiasPdf";
 
 const ESTADO = {
@@ -345,6 +345,11 @@ export default function EmpaquePage({ user, isSuperUser }) {
     lista.forEach((e) => {
       const items = [];
       // 🗓️ Mayorista: se ve todo lo que acumuló (sin atrasadas); el día de la entrega, pasado el cierre, solo lo de antes
+      if (esSinFecha(e.entregaEl)) { // 🗓️ mayorista sin fecha: todo lo que lleva, hasta que lo manden a empacar
+        const items = activos(e);
+        if (items.length) out.push({ ...e, items, resumen: { ...e.resumen, ...resumenDe(items) } });
+        return;
+      }
       if (e.entregaEl) {
         const diaSuyo = cierreDesde(e.entregaEl);
         const corteSuyo = corteDelDia(diaSuyo, horaDe(diaSuyo));
@@ -633,8 +638,8 @@ export default function EmpaquePage({ user, isSuperUser }) {
                       )}
                       {e.entregaEl && (
                         <button type="button" className={`em-mayorista ${e.entregaEl <= hoy ? "is-hoy" : ""}`} title="Cambiar el día de entrega" disabled={!puedeEditar}
-                          onClick={() => setEditDia({ empaque: e, fecha: e.entregaEl })}>
-                          <FaCalendarAlt /> Mayorista · {e.entregaEl === hoy ? "se entrega hoy" : e.entregaEl < hoy ? `era el ${diaBonito(e.entregaEl)}` : `entrega ${diaBonito(e.entregaEl)}`}
+                          onClick={() => setEditDia({ empaque: e, fecha: esSinFecha(e.entregaEl) ? "" : e.entregaEl, sinFecha: esSinFecha(e.entregaEl) })}>
+                          <FaCalendarAlt /> Mayorista · {esSinFecha(e.entregaEl) ? "sin fecha" : e.entregaEl === hoy ? "se entrega hoy" : e.entregaEl < hoy ? `era el ${diaBonito(e.entregaEl)}` : `entrega ${diaBonito(e.entregaEl)}`}
                         </button>
                       )}
                       {/* 🚚 Guía / entrega (la guía se hace en /guias y se pega con 📦, o se sube el PDF que hizo otra persona) */}
@@ -752,6 +757,13 @@ export default function EmpaquePage({ user, isSuperUser }) {
                   {/* 👈 Sin Datos, Copiar ni Historial. "Entregado" solo en los mayoristas (los normales se van solos al día siguiente); borrar: súper usuario */}
                   {(isSuperUser || (e.entregaEl && puedeEditar)) && (
                     <div className="em-actions">
+                      {/* 📦 Mayorista sin fecha (o de otro día): el día que lo pide se manda a empacar → entra a Por alistar de hoy */}
+                      {e.entregaEl > hoy && abierto && puedeEditar && (
+                        <button type="button" className="em-btn is-empacar"
+                          onClick={() => accion(() => api(`/${e._id}`, { method: "PUT", body: { entregaEl: hoy } }), `#${e.numero} mandado a empacar hoy`)}>
+                          <FaBoxOpen /> Empacar hoy
+                        </button>
+                      )}
                       {e.entregaEl && abierto && puedeEditar && (
                         <button type="button" className="em-btn is-entregar"
                           onClick={() => accion(() => api(`/${e._id}/entregar`, { method: "POST", body: { entregado: true } }), `#${e.numero} entregado`)}>
@@ -880,17 +892,26 @@ export default function EmpaquePage({ user, isSuperUser }) {
                 if (ok) close();
               }}>Quitar mayorista</button>
               <button type="button" className="md-btn is-primary" onClick={async () => {
-                if (!editDia.fecha) return toastHOT.error("Escogé un día.");
-                const ok = await accion(() => api(`/${editDia.empaque._id}`, { method: "PUT", body: { entregaEl: editDia.fecha } }), `Se entrega el ${diaBonito(editDia.fecha)}`);
+                if (!editDia.sinFecha && !editDia.fecha) return toastHOT.error("Escogé un día (o “Sin fecha todavía”).");
+                const fecha = editDia.sinFecha ? SIN_FECHA : editDia.fecha;
+                const ok = await accion(() => api(`/${editDia.empaque._id}`, { method: "PUT", body: { entregaEl: fecha } }), editDia.sinFecha ? "Mayorista sin fecha" : `Se entrega el ${diaBonito(fecha)}`);
                 if (ok) close();
               }}><FaCheck /> Guardar</button>
             </>
           )}>
-          <label className="md-field">
-            <span className="md-label">Día de entrega · {diaBonito(editDia.fecha)}</span>
-            <input type="date" className="md-input" value={editDia.fecha} onChange={(ev) => setEditDia((d) => ({ ...d, fecha: ev.target.value }))} />
-          </label>
-          <p className="md-hint">Hasta ese día sale solo en “Mayoristas”. Ese día entra también a “Por alistar” y le aplica la hora de cierre.</p>
+          <div className="md-seg" style={{ "--seg": "#7c3aed" }} role="radiogroup" aria-label="Día de entrega">
+            <button type="button" className={`md-seg-btn ${!editDia.sinFecha ? "is-active" : ""}`} onClick={() => setEditDia((d) => ({ ...d, sinFecha: false, fecha: d.fecha || hoy }))}>Con fecha</button>
+            <button type="button" className={`md-seg-btn ${editDia.sinFecha ? "is-active" : ""}`} onClick={() => setEditDia((d) => ({ ...d, sinFecha: true }))}>Sin fecha todavía</button>
+          </div>
+          {!editDia.sinFecha && (
+            <label className="md-field">
+              <span className="md-label">Día de entrega · {diaBonito(editDia.fecha)}</span>
+              <input type="date" className="md-input" value={editDia.fecha} onChange={(ev) => setEditDia((d) => ({ ...d, fecha: ev.target.value }))} />
+            </label>
+          )}
+          <p className="md-hint">{editDia.sinFecha
+            ? "Sigue juntando ventas y sale solo en “Mayoristas”. Cuando lo pida, tocá “Empacar hoy” en la tarjeta."
+            : "Hasta ese día sale solo en “Mayoristas”. Ese día entra también a “Por alistar” y le aplica la hora de cierre."}</p>
         </ModalShell>
       )}
 

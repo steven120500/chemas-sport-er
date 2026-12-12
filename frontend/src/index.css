@@ -5009,6 +5009,8 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 .em-page .em-mayorista:hover { transform: none; border: 0; background: #ddd6fe; }
 .em-page .em-mayorista.is-hoy { background: #7c3aed; color: #fff; }
 .em-page .em-btn.is-entregar { background: #7c3aed; border-color: #7c3aed; color: #fff; }
+.em-page .em-btn.is-empacar { background: #fff; border-color: #7c3aed; color: #5b21b6; }
+.em-page .em-btn.is-empacar:hover { background: #ede9fe; border-color: #7c3aed; }
 /* 🏬 Burbujas Bodega 1 / Bodega 2 */
 .em-bodegas { position: fixed; z-index: 61; right: 18px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .em-page .em-b2 { position: relative; display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 16px 0 14px; border-radius: 9999px; border: 0; background: #0f2d5c; color: #fff; font-size: 12px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; box-shadow: 0 12px 28px rgba(15,45,92,.35); }
