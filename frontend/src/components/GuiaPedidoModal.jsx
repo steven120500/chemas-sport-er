@@ -11,12 +11,13 @@
 //    anota la guía en la orden (POST /api/checkout/admin/ordenes/:id/guia) y, si es Correos, manda el PDF al correo del cliente.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { motion, AnimatePresence } from "framer-motion";
 import { toast as toastHOT } from "react-hot-toast";
 import { FaTruck, FaCheck, FaMotorcycle, FaEnvelope } from "react-icons/fa";
 import ModalShell from "./ModalShell";
 import LoadingOverlay from "./LoadingOverlay";
 import { API_BASE } from "../authFetch";
-import { generarPdfMensajero, generarPdfOficialCorreos } from "../utils/guiasPdf";
+import { generarPdfOficialCorreos } from "../utils/guiasPdf";
 import { saldoDe, textoRecogerRaspa } from "../utils/pedidosPago";
 import { lugarSinMensajero, mensajeSinMensajero } from "../utils/coberturaMensajero";
 
@@ -80,6 +81,7 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
   const [enviarCorreo, setEnviarCorreo] = useState(true); // solo órdenes web + Correos
   const [generando, setGenerando] = useState(false);
   const [pasoCarga, setPasoCarga] = useState(""); // texto del loading mientras se genera
+  const [enviadoEmpaque, setEnviadoEmpaque] = useState(false); // ✅ animación "Ya fue enviada a empaque"
   const comentarioOrden = esOrden ? [`Orden ${orden.orderNumber}`, ent.senas].filter(Boolean).join(" · ") : "";
 
   // --- Mensajero ---
@@ -196,8 +198,8 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
     const { res, data } = await postJSON("/api/guias", guia);
     if (!res.ok) throw new Error(data.error || "No se pudo guardar la guía");
 
-    const { doc, fileName } = await generarPdfMensajero(guia);
-    doc.save(fileName);
+    // 🚫 Ya no se descarga el PDF aquí: en iPhone abría el PDF encima de la página y se cortaba
+    //    el guardado en el empaque/pedido ("Load failed"). Se imprime después con el botón PDF.
     return { numero: guia.numeroGuia, datos: guia };
   };
 
@@ -271,16 +273,23 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
       } else if (esEmpaque) {
         setPasoCarga("Anotando la guía en el empaque…");
         const { res, data } = await postJSON(`/api/empaques/${empaque._id}/guia`, { numero, tipo, datos: r.datos }, "PUT");
-        if (res.ok) onDone(data);
-        else toastHOT.error(`La guía ${numero} se hizo, pero no se pudo anotar en el empaque: ${data.error || ""}`);
-        toastHOT.success(`Guía ${numero} lista: PDF descargado y guardada en Guías`, { id: toastId });
+        if (res.ok) {
+          onDone(data);
+          toastHOT.dismiss(toastId);
+          // ✅ Solo la animación "Ya fue enviada a empaque" y se cierra sola
+          setGenerando(false);
+          setEnviadoEmpaque(true);
+          await new Promise((r) => setTimeout(r, 1900));
+        } else {
+          toastHOT.error(`La guía ${numero} se hizo, pero no se pudo anotar en el empaque: ${data.error || ""}`, { id: toastId });
+        }
       } else {
         setPasoCarga("Anotando la guía en el pedido…");
         // La guía ya existe y quedó en su lista: si falla anotarla en el pedido, solo se avisa
         const { res, data } = await postJSON(`/api/pedidos/${p._id}/guia`, { numero, tipo }, "PUT");
         if (res.ok) onDone(data);
         else toastHOT.error(`La guía ${numero} se hizo, pero no se pudo anotar en el pedido: ${data.error || ""}`);
-        toastHOT.success(`Guía ${numero} lista: PDF descargado y guardada en Guías`, { id: toastId });
+        toastHOT.success(`Guía ${numero} lista y guardada en Guías`, { id: toastId });
       }
       close();
     } catch (e) {
@@ -304,6 +313,37 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
     <>
     {/* ⏳ Loading encima del modal mientras se genera (Correos puede tardar varios segundos) */}
     {generando && createPortal(<div className="md-loading-top"><LoadingOverlay message={pasoCarga || "Generando guía…"} /></div>, document.body)}
+    {createPortal(
+      <AnimatePresence>
+        {enviadoEmpaque && (
+          <motion.div className="gpm-ok" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <motion.div
+              className="gpm-ok-card"
+              initial={{ scale: 0.7, y: 30, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              transition={{ type: "spring", stiffness: 260, damping: 18 }}
+            >
+              <motion.span
+                className="gpm-ok-ring"
+                initial={{ scale: 0.6, opacity: 0.7 }}
+                animate={{ scale: 1.9, opacity: 0 }}
+                transition={{ duration: 1.1, delay: 0.25, ease: "easeOut" }}
+              />
+              <svg className="gpm-ok-check" viewBox="0 0 52 52" aria-hidden="true">
+                <motion.circle cx="26" cy="26" r="24" fill="none" stroke="#4cc27b" strokeWidth="3"
+                  initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.5, ease: "easeOut" }} />
+                <motion.path d="M15 27 l7 7 l15 -16" fill="none" stroke="#4cc27b" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"
+                  initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.35, delay: 0.45, ease: "easeOut" }} />
+              </svg>
+              <motion.p className="gpm-ok-text" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }}>
+                Ya fue enviada a empaque
+              </motion.p>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>,
+      document.body
+    )}
     <ModalShell
       onClose={onClose}
       icon={FaTruck}
@@ -317,7 +357,7 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
         <>
           <button type="button" className="md-btn is-ghost" onClick={close}>Cancelar</button>
           <button type="button" className="md-btn is-primary" disabled={generando} onClick={() => generar(close)}>
-            {generando ? <span className="md-spinner" /> : <FaCheck />} Generar y descargar
+            {generando ? <span className="md-spinner" /> : <FaCheck />} Generar guía
           </button>
         </>
       )}

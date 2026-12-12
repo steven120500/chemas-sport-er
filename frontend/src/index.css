@@ -5306,3 +5306,10 @@ button.em-b2-check.is-on { background: #16a34a; border-color: #16a34a; color: #f
 /* 🚚 Filtro por entrega (segunda fila, se combina con el empacador) */
 .em-page .em-quien.is-via { margin-top: 8px; }
 .em-page .em-quien.is-via .em-quien-btn.is-on { background: #0f2d5c; border-color: #0f2d5c; }
+
+/* ✅ GuiaPedidoModal: animación "Ya fue enviada a empaque" */
+.gpm-ok { position: fixed; inset: 0; z-index: 130; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.45); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+.gpm-ok-card { position: relative; background: #fff; border-radius: 22px; padding: 30px 34px 26px; display: flex; flex-direction: column; align-items: center; gap: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.3); min-width: 240px; }
+.gpm-ok-ring { position: absolute; top: 30px; width: 76px; height: 76px; border-radius: 9999px; border: 3px solid #4cc27b; pointer-events: none; }
+.gpm-ok-check { width: 76px; height: 76px; }
+.gpm-ok-text { margin: 0; font-weight: 900; text-transform: uppercase; letter-spacing: .06em; font-size: 15px; color: #000; text-align: center; }
