@@ -403,13 +403,17 @@ export default function EmpaquePage({ user, isSuperUser }) {
   // 🏬 Camisetas que hay que traer de cada bodega (de lo que se ve del día y todavía no está alistado)
   const traerDe = useMemo(() => {
     const out = { "Bodega 1": [], "Bodega 2": [], Tienda: [] };
-    delDiaVer.filter((e) => esDeQuien(e)).forEach((e) => e.items.forEach((i) => {
+    // 🗓️ Viendo hoy, los mayoristas abiertos salen aunque su día sea otro (o sin fecha): así se van trayendo
+    //    con tiempo y el check "ya se trajo" queda puesto hasta que se alisten / se entreguen.
+    const ids = new Set(delDiaVer.map((e) => e._id));
+    const mayoristas = esHoy ? conCamisetas.filter((e) => e.entregaEl && !ids.has(e._id)) : [];
+    [...delDiaVer, ...mayoristas].filter((e) => esDeQuien(e)).forEach((e) => e.items.forEach((i) => {
       if (!i.alistado?.at && out[i.ubicacion]) out[i.ubicacion].push({ ...i, empaque: e });
     }));
     // las que ya se trajeron van al final (sin perder el orden)
     Object.values(out).forEach((l) => l.sort((a, b) => Number(!!a.traida?.at) - Number(!!b.traida?.at)));
     return out;
-  }, [delDiaVer, esDeQuien]);
+  }, [delDiaVer, conCamisetas, esHoy, esDeQuien]);
   const faltanTraer = (b) => traerDe[b].filter((i) => !i.traida?.at).length;
 
   // 🧑‍🔧 Pasar la tarjeta a otro empacador (se reparten solas por turnos; esto es para cambiarla a mano)
@@ -869,6 +873,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                   <strong>{it.camiseta}</strong>
                   <small>{[it.talla && `Talla ${it.talla}`, it.dorsal && `👕 ${it.dorsal}`].filter(Boolean).join(" · ")}</small>
                   <small className="em-b2-cliente">#{it.empaque.numero} · {it.empaque.cliente}{it.empaque.empacador ? ` · ${it.empaque.empacador}` : ""}</small>
+                  {it.empaque.entregaEl && <small className="em-b2-mayorista">🗓️ Mayorista · {esSinFecha(it.empaque.entregaEl) ? "sin fecha" : it.empaque.entregaEl === hoy ? "se entrega hoy" : `entrega ${diaBonito(it.empaque.entregaEl)}`}</small>}
                   {it.traida?.at && <small className="em-b2-traida">✓ Ya se trajo{it.traida.por ? ` · ${it.traida.por}` : ""}</small>}
                 </span>
                 <button type="button" className={`em-b2-check ${it.traida?.at ? "is-on" : ""}`} onClick={() => traer(it)} disabled={!puedeEditar}
