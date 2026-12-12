@@ -5009,11 +5009,14 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 .em-page .em-mayorista:hover { transform: none; border: 0; background: #ddd6fe; }
 .em-page .em-mayorista.is-hoy { background: #7c3aed; color: #fff; }
 .em-page .em-btn.is-entregar { background: #7c3aed; border-color: #7c3aed; color: #fff; }
-/* 🏬 Burbuja Bodega 2 */
-.em-page .em-b2 { position: fixed; z-index: 61; right: 18px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 16px 0 14px; border-radius: 9999px; border: 0; background: #0f2d5c; color: #fff; font-size: 12px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; box-shadow: 0 12px 28px rgba(15,45,92,.35); }
+/* 🏬 Burbujas Bodega 1 / Bodega 2 */
+.em-bodegas { position: fixed; z-index: 61; right: 18px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.em-page .em-b2 { position: relative; display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 16px 0 14px; border-radius: 9999px; border: 0; background: #0f2d5c; color: #fff; font-size: 12px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; box-shadow: 0 12px 28px rgba(15,45,92,.35); }
+.em-page .em-b2.is-b1 { background: #7c2d12; box-shadow: 0 12px 28px rgba(124,45,18,.35); }
 .em-page .em-b2:hover { transform: scale(1.04); border: 0; }
 .em-b2 svg { font-size: 18px; }
 .em-b2 b { min-width: 22px; height: 22px; padding: 0 6px; line-height: 22px; text-align: center; border-radius: 9999px; background: #dc2626; color: #fff; font-size: 11px; }
+.em-b2-num { display: none; }
 .em-page .em-b2.is-zero { background: #3f3f46; box-shadow: 0 8px 20px rgba(0,0,0,.2); }
 .em-b2.is-zero b { background: #71717a; }
 .em-b2-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -5022,11 +5025,50 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 .em-b2-cliente { color: #0f2d5c !important; font-weight: 800; }
 @media (max-width: 639px) {
   .em-head { flex-wrap: wrap; align-items: center; }
-  /* encima de la barra de pestañas; en celular solo el ícono + número */
-  .em-page .em-b2 { right: 14px; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); width: 54px; height: 54px; padding: 0; justify-content: center; }
+  /* encima de la barra de pestañas; en celular solo el ícono + número de bodega + cantidad */
+  .em-bodegas { right: 14px; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+  .em-page .em-b2 { width: 54px; height: 54px; padding: 0; justify-content: center; }
   .em-b2-txt { display: none; }
+  .em-b2-num { display: block; position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); font-style: normal; font-size: 9px; font-weight: 900; letter-spacing: .06em; opacity: .85; }
+  .em-b2 svg { margin-top: -8px; }
   .em-b2 b { position: absolute; top: -4px; right: -4px; border: 2px solid #f4f4f5; }
 }
+
+/* 🗓️ Selector de día (de cierre a cierre) */
+.em-dia { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.em-page .em-dia-flecha { display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; padding: 0; border-radius: 9999px; border: 1.5px solid #e4e4e7; background: #fff; color: #000; }
+.em-page .em-dia-flecha:hover { border-color: #000; }
+.em-page .em-dia-flecha:disabled { opacity: .35; }
+.em-dia-txt { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 150px; height: 46px; padding: 0 16px; border-radius: 14px; background: #fff; border: 1.5px solid #e4e4e7; cursor: pointer; line-height: 1.15; }
+.em-dia-txt.is-hoy { border-color: #000; }
+.em-dia-txt small { font-size: 9px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: #dc2626; }
+.em-dia-txt b { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 900; text-transform: uppercase; }
+.em-dia-txt b svg { font-size: 11px; color: #71717a; }
+.em-dia-txt input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.em-page .em-dia-hoy { height: 42px; padding: 0 14px; border-radius: 9999px; border: 0; background: #000; color: #fff; font-size: 11px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+.em-cerrado.is-futuro { border-color: #ddd6fe; background: #f5f3ff; color: #5b21b6; }
+
+/* 🧑‍🔧 Empacador: filtro arriba y asignación en la tarjeta */
+.em-quien { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.em-quien::-webkit-scrollbar { display: none; }
+.em-page .em-quien-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 9999px; border: 1.5px solid #e4e4e7; background: #fff; color: #000; font-size: 12px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; }
+.em-page .em-quien-btn:hover { border-color: #000; }
+.em-quien-btn span { min-width: 20px; height: 20px; padding: 0 6px; line-height: 20px; border-radius: 9999px; background: #f4f4f5; color: #3f3f46; font-size: 11px; text-align: center; }
+.em-page .em-quien-btn.is-on { background: #000; border-color: #000; color: #fff; }
+.em-quien-btn.is-on span { background: #fff; color: #000; }
+.em-quien-btn.is-alerta span { background: #fee2e2; color: #b91c1c; }
+.em-asignar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.em-asignar small { font-size: 9px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; color: #a1a1aa; }
+.em-page .em-asignar-btn { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 12px; border-radius: 9999px; border: 1.5px solid #e4e4e7; background: #fff; color: #52525b; font-size: 11px; font-weight: 800; }
+.em-page .em-asignar-btn:hover { border-color: #000; color: #000; }
+.em-page .em-asignar-btn.is-on { background: #0f2d5c; border-color: #0f2d5c; color: #fff; }
+.em-asignar-btn svg { font-size: 9px; }
+.em-asignar-falta { font-style: normal; font-size: 10px; font-weight: 800; color: #dc2626; }
+/* 🚚 Guía / entrega en la tarjeta */
+.em-entrega { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 3px 10px; border-radius: 9999px; font-size: 11px; font-weight: 800; }
+.em-entrega.is-guia { background: #e0e7ff; color: #0f2d5c; }
+.em-entrega.is-tienda { background: #dcfce7; color: #166534; }
+.em-entrega.is-falta { background: #fef3c7; color: #92400e; }
 
 .em-page .em-alerta { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 14px; border: 1.5px solid #fecaca; background: #fef2f2; color: #991b1b; font-size: 13px; font-weight: 700; text-align: left; }
 .em-page .em-alerta:hover { border-color: #dc2626; }
@@ -5196,9 +5238,53 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 .ed-op-txt { display: flex; flex-direction: column; min-width: 0; }
 .ed-op-txt b { display: flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 800; }
 .ed-op-txt small { font-size: 11px; color: #71717a; }
+/* ⏳ Buscando / empaque nuevo / qué falta */
+.ed-buscando { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; background: #f4f4f5; font-size: 12px; font-weight: 600; color: #3f3f46; }
+.ed-nuevo { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid #16a34a; background: #f0fdf4; font-size: 12px; }
+.ed-nuevo > svg { flex: none; font-size: 11px; color: #16a34a; }
+.ed-nuevo span { display: flex; flex-direction: column; }
+.ed-nuevo b { font-size: 13px; font-weight: 800; }
+.ed-nuevo small { font-size: 11px; color: #71717a; }
+.ed-ayuda.is-falta, .md-label.is-falta { color: #dc2626; }
+/* 🚚 Entrega en la venta */
+.ed-entrega { display: flex; flex-direction: column; gap: 6px; }
+.ed-entrega-ops { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.md-card .ed-ent { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 8px; border-radius: 12px; border: 1.5px solid #e4e4e7; background: #fff; color: #3f3f46; font-size: 12px; font-weight: 800; transform: none; }
+.md-card .ed-ent:hover { transform: none; border-color: #a1a1aa; }
+.md-card .ed-ent.is-on { border-color: var(--c, #000); background: var(--c, #000); color: #fff; }
 
 /* /history: botones flotantes (Juntar y copiar + Empaque) */
 .hp-float { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; gap: 8px; align-items: center; }
 .hp-float .hp-float-empaque { display: inline-flex; align-items: center; gap: 8px; padding: 18px 24px; border-radius: 9999px; border: 2px solid #000; background: #fff; color: #000; font-size: 13px; font-weight: 900; letter-spacing: .1em; box-shadow: 0 20px 40px -12px rgba(0,0,0,.4); white-space: nowrap; }
 .hp-float .hp-float-empaque:hover { transform: none; background: #f4f4f5; border-color: #000; }
 @media (max-width: 520px) { .hp-float button { padding: 14px 16px !important; font-size: 11px !important; } }
+
+/* 📋 EMPAQUE · LISTA ORDENADA: una tarjeta por fila (en orden de número), sin huecos entre tarjetas de distinto alto.
+   En compu: datos del cliente a la izquierda (ancho fijo) y las camisetas a la derecha en columnas. */
+.em-grid { grid-template-columns: 1fr !important; gap: 10px; }
+@media (min-width: 900px) {
+  .em-card {
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr);
+    grid-template-areas: "head items" "bar items" "asignar items" "nota items" "actions items" "foot items";
+    grid-template-rows: auto auto auto auto auto 1fr;
+    column-gap: 18px; row-gap: 8px;
+    padding: 14px 16px;
+  }
+  .em-card > .em-card-head { grid-area: head; }
+  .em-card > .em-bar { grid-area: bar; align-self: start; }
+  .em-card > .em-asignar { grid-area: asignar; }
+  .em-card > .em-nota { grid-area: nota; }
+  .em-card > .em-actions { grid-area: actions; padding-top: 0; border-top: 0; }
+  .em-card > .em-foot { grid-area: foot; align-self: end; }
+  .em-card > .em-items {
+    grid-area: items; align-self: start;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px;
+    align-content: start; padding-left: 18px; border-left: 1px dashed #e4e4e7;
+  }
+  .em-card > .em-items li { background: #fafafa; }
+  .em-card > .em-items li.is-alistado { background: #f0fdf4; }
+  .em-card > .em-items li.is-nueva { background: #fef2f2; }
+}
+.em-page .em-alerta.is-repartir { border-color: #c7d2fe; background: #eef2ff; color: #0f2d5c; }
+.em-page .em-alerta.is-repartir svg { color: #0f2d5c; }

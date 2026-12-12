@@ -3,6 +3,11 @@
 // check "ya la alisté" por camiseta, guía (Mensajero o Correos) y estado. Se actualiza en vivo (socket empaqueActualizado).
 // Si agregan una camiseta a un empaque que ya se estaba alistando, entra como NUEVA y la tarjeta vuelve a "Alistando";
 // si anulan la venta, queda tachada con QUITAR. Si la guía se hizo con otra cantidad de camisetas, avisa para revisar el monto.
+// 🗓️ Selector de día: cada día va del cierre del día anterior al cierre de ese día (lo de hoy además trae las ATRASADAS).
+// 🧑‍🔧 Cada empaque nuevo se reparte solo por turnos (uno para Ulises, uno para Johan: EMPAQUE_EMPACADORES); todos ven todo
+//    y arriba se filtra Todos / Ulises / Johan. En la tarjeta se puede pasar al otro.
+// 📋 Las tarjetas van en orden de número (el más viejo primero), así no saltan cuando algo cambia.
+// 🏬 Burbujas Bodega 1 / Bodega 2: lo que hay que traer de cada bodega (sin alistar) en la tanda del día que se ve.
 // ⚠️ Estilos en index.css (sección "EMPAQUE", clases em-*). Datos: /api/empaques (routes/empaquesRoutes.js).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -11,7 +16,8 @@ import { io } from "socket.io-client";
 import { toast as toastHOT } from "react-hot-toast";
 import {
   FaBoxOpen, FaSearch, FaSyncAlt, FaCheck, FaRegCopy,
-  FaExclamationTriangle, FaPen, FaTrashAlt, FaUndo, FaTimes, FaChevronLeft, FaClock, FaLock, FaWarehouse, FaCalendarAlt,
+  FaExclamationTriangle, FaPen, FaTrashAlt, FaTimes, FaChevronLeft, FaChevronRight, FaClock, FaLock, FaWarehouse, FaCalendarAlt,
+  FaUserCheck, FaTruck, FaStore,
 } from "react-icons/fa";
 import { API_BASE, getToken } from "../authFetch";
 import { cldThumb } from "../cart/useCart";
@@ -32,9 +38,12 @@ const TABS = [
   { v: "listo", t: "Alistados", corto: "Alistados", icon: FaCheck, c: "#16a34a" },
   { v: "mayoristas", t: "Mayoristas", corto: "Mayoristas", icon: FaCalendarAlt, c: "#7c3aed" },
 ];
-const enTab = (e, tab, hoy) => {
+// 🗓️ ¿El empaque sale en el día que se está viendo? Normal: sí (ya viene recortado a la tanda del día).
+//    Mayorista: hoy, si su día ya llegó; otro día, solo si es su día de entrega.
+const delDia = (e, dia, hoy) => !e.entregaEl || (dia === hoy ? e.entregaEl <= hoy : e.entregaEl === dia);
+const enTab = (e, tab, dia, hoy) => {
   if (tab === "mayoristas") return Boolean(e.entregaEl);
-  if (e.entregaEl && e.entregaEl > hoy) return false; // todavía no es su día
+  if (!delDia(e, dia, hoy)) return false; // todavía no es su día
   if (tab === "cambios") return tieneCambios(e);
   const est = e.resumen?.estado;
   if (tab === "por_alistar") return est === "por_alistar" || est === "alistando";
@@ -57,6 +66,15 @@ function corteDe(hora, ahora = new Date()) {
   const corte = new Date(Date.UTC(cr.getUTCFullYear(), cr.getUTCMonth(), cr.getUTCDate(), h + 6, m));
   return { corte, cerrado: ahora >= corte };
 }
+const ymdMas = (ymd, n) => new Date(Date.parse(`${ymd}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+/** Fecha del cierre de un día ('YYYY-MM-DD') a cierta hora (Costa Rica) */
+const corteDelDia = (ymd, hora) => {
+  const [y, mo, d] = ymd.split("-").map(Number);
+  const [h, m] = (/^\d{2}:\d{2}$/.test(hora || "") ? hora : HORA_DEFAULT).split(":").map(Number);
+  return new Date(Date.UTC(y, mo - 1, d, h + 6, m));
+};
+const sinTildes = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const ENTREGA_TXT = { tienda: "Recoge en tienda", mensajero: "Mensajero", correos: "Correos" };
 const horaBonita = (hora) => {
   const [h, m] = (hora || HORA_DEFAULT).split(":").map(Number);
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
@@ -93,7 +111,9 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const [config, setConfig] = useState(null); // ⏰ { hoy, horaCierre, horaNormal, cambiadaHoy }
   const [editHora, setEditHora] = useState(null); // { hora, soloHoy } modal de la hora
   const [editDia, setEditDia] = useState(null); // 🗓️ { empaque, fecha } cambiar el día de entrega del mayorista
-  const [verBodega2, setVerBodega2] = useState(false); // 🏬 modal de lo que hay que traer de Bodega 2
+  const [verBodega, setVerBodega] = useState(""); // 🏬 "Bodega 1" | "Bodega 2": modal de lo que hay que traer
+  const [dia, setDia] = useState(null); // 🗓️ día que se ve ('YYYY-MM-DD'; null = hoy, sigue al reloj)
+  const [quien, setQuien] = useState("todos"); // 🧑‍🔧 filtro de empacador: "todos" | nombre | "sin" (empaques viejos sin asignar)
   const [ahora, setAhora] = useState(() => new Date());
 
   const cargar = useCallback(async () => {
@@ -182,23 +202,32 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const horaHoy = config?.hoy === ymdCR(ahora) ? config.horaCierre : config?.horaNormal || HORA_DEFAULT;
   const puedeHora = Boolean(isSuperUser || config?.puedeEditar); // 🔑 lo decide el backend (EMPAQUE_HORA_USUARIOS)
   const { corte, cerrado } = useMemo(() => corteDe(horaHoy, ahora), [horaHoy, ahora]);
-  // ⏪ Inicio de hoy = cierre de ayer (con la hora que tuvo ayer, aunque haya sido una excepción)
-  const horaAyer = config?.horaAyer || config?.horaNormal || HORA_DEFAULT;
-  const desde = useMemo(() => corteDe(horaAyer, new Date(ahora.getTime() - 24 * 3600000)).corte, [horaAyer, ahora]);
+  const hoy = ymdCR(ahora);
+  const diaVer = dia && dia !== hoy ? dia : hoy;
+  const esHoy = diaVer === hoy;
+  // ⏰ Hora de cierre de cualquier día (los cambios "solo ese día" se guardan 14 días; si no, la de siempre)
+  const horaDe = useCallback((ymd) => (ymd === hoy ? horaHoy
+    : config?.hoy && ymdMas(config.hoy, -1) === ymd && config.horaAyer ? config.horaAyer
+    : config?.dias?.[ymd] || config?.horaNormal || HORA_DEFAULT), [hoy, horaHoy, config]);
+  const horaAyer = horaDe(ymdMas(diaVer, -1));
+  // ⏪ La tanda del día va del cierre del día anterior al cierre de ese día
+  const desde = useMemo(() => corteDelDia(ymdMas(diaVer, -1), horaAyer), [diaVer, horaAyer]);
+  const hasta = useMemo(() => (esHoy ? corte : corteDelDia(diaVer, horaDe(diaVer))), [esHoy, corte, diaVer, horaDe]);
+  const diaCerrado = ahora >= hasta;
 
-  // 📦 Lo de hoy va del cierre de ayer al cierre de hoy (antes del cierre, hasta ahora). Sin anuladas.
-  //    Lo de días anteriores: si no se alistó (o se alistó hoy) sale como ATRASADA; si se alistó antes, ya no se muestra.
-  //    Empaque sin nada que mostrar no sale.
+  // 📦 Lo del día va del cierre del día anterior al cierre de ese día (hoy antes del cierre, hasta ahora). Sin anuladas.
+  //    Hoy, lo de días anteriores: si no se alistó (o se alistó hoy) sale como ATRASADA; si se alistó antes, ya no se muestra.
+  //    Otro día: solo lo que entró en esa tanda (alistado o no). Empaque sin nada que mostrar no sale.
   const { conCamisetas, despues } = useMemo(() => {
     let despues = 0;
     const out = [];
-    const hoy = ymdCR(ahora);
     lista.forEach((e) => {
       const items = [];
       // 🗓️ Mayorista: se ve todo lo que acumuló (sin atrasadas); el día de la entrega, pasado el cierre, solo lo de antes
       if (e.entregaEl) {
+        const corteSuyo = corteDelDia(e.entregaEl, horaDe(e.entregaEl));
         activos(e).forEach((i) => {
-          if (e.entregaEl === hoy && cerrado && new Date(i.agregadoAt) >= corte) { despues++; return; }
+          if (ahora >= corteSuyo && new Date(i.agregadoAt) >= corteSuyo) { if (e.entregaEl === diaVer) despues++; return; }
           items.push(i);
         });
         if (items.length) out.push({ ...e, items, resumen: { ...e.resumen, ...resumenDe(items) } });
@@ -206,20 +235,56 @@ export default function EmpaquePage({ user, isSuperUser }) {
       }
       activos(e).forEach((i) => {
         const at = new Date(i.agregadoAt);
-        if (cerrado && at >= corte) { despues++; return; } // entró después del cierre: sale mañana
-        // atrasada: sigue saliendo mientras no se aliste (y el resto del día si se alistó hoy)
-        if (at < desde) { if (!i.alistado?.at || new Date(i.alistado.at) >= desde) items.push({ ...i, atrasada: true }); return; }
+        if (at >= hasta) { despues++; return; } // entró después del cierre: sale al día siguiente
+        if (at < desde) {
+          // atrasada (solo hoy): sigue saliendo mientras no se aliste (y el resto del día si se alistó hoy)
+          if (esHoy && (!i.alistado?.at || new Date(i.alistado.at) >= desde)) items.push({ ...i, atrasada: true });
+          return;
+        }
         items.push(i);
       });
       if (items.length) out.push({ ...e, items, resumen: { ...e.resumen, ...resumenDe(items) } });
     });
     return { conCamisetas: out, despues };
-  }, [lista, cerrado, corte, desde, ahora]);
+  }, [lista, desde, hasta, esHoy, diaVer, horaDe, ahora]);
 
-  // 🏬 Camisetas que hay que traer de Bodega 2 (de lo que se ve y todavía no está alistado)
-  const deBodega2 = useMemo(() => conCamisetas.flatMap((e) => e.items
-    .filter((i) => i.ubicacion === "Bodega 2" && !i.alistado?.at)
-    .map((i) => ({ ...i, empaque: e }))), [conCamisetas]);
+  // 🧑‍🔧 Empacadores (vienen de la config). Todos ven todo; arranca en "Todos".
+  const empacadores = useMemo(() => config?.empacadores || ["Ulises", "Johan"], [config?.empacadores]);
+  const filtroQuien = quien;
+  const esDeQuien = useCallback((e, f = filtroQuien) => (f === "todos" ? true : f === "sin" ? !e.empacador : sinTildes(e.empacador) === sinTildes(f)), [filtroQuien]);
+  const delDiaVer = useMemo(() => conCamisetas.filter((e) => delDia(e, diaVer, hoy)), [conCamisetas, diaVer, hoy]);
+  const conteoQuien = useMemo(() => {
+    const c = { todos: delDiaVer.length, sin: 0 };
+    empacadores.forEach((n) => { c[n] = 0; });
+    delDiaVer.forEach((e) => {
+      const n = empacadores.find((x) => sinTildes(x) === sinTildes(e.empacador));
+      if (n) c[n]++; else c.sin++;
+    });
+    return c;
+  }, [delDiaVer, empacadores]);
+
+  // 🏬 Camisetas que hay que traer de cada bodega (de lo que se ve del día y todavía no está alistado)
+  const traerDe = useMemo(() => {
+    const out = { "Bodega 1": [], "Bodega 2": [] };
+    delDiaVer.filter((e) => esDeQuien(e)).forEach((e) => e.items.forEach((i) => {
+      if (!i.alistado?.at && out[i.ubicacion]) out[i.ubicacion].push({ ...i, empaque: e });
+    }));
+    return out;
+  }, [delDiaVer, esDeQuien]);
+
+  // 🧑‍🔧 Pasar la tarjeta a otro empacador (se reparten solas por turnos; esto es para cambiarla a mano)
+  const asignar = async (visto, nombre) => {
+    const e = lista.find((x) => x._id === visto._id) || visto;
+    if (sinTildes(e.empacador) === sinTildes(nombre)) return;
+    const empacador = nombre;
+    reemplazar({ ...e, empacador });
+    try {
+      reemplazar(await api(`/${e._id}/empacador`, { method: "PUT", body: { empacador } }));
+    } catch (err) {
+      reemplazar(e);
+      toastHOT.error(err.message);
+    }
+  };
 
   const guardarHora = async () => {
     if (!/^\d{2}:\d{2}$/.test(editHora?.hora || "")) return toastHOT.error("Poné una hora.");
@@ -234,23 +299,23 @@ export default function EmpaquePage({ user, isSuperUser }) {
 
   const conteos = useMemo(() => {
     const c = { cambios: 0, por_alistar: 0, listo: 0, mayoristas: 0 };
-    const hoy = ymdCR(ahora);
-    conCamisetas.forEach((e) => {
-      TABS.forEach((t) => { if (enTab(e, t.v, hoy)) c[t.v] = (c[t.v] || 0) + 1; });
+    conCamisetas.filter((e) => esDeQuien(e)).forEach((e) => {
+      TABS.forEach((t) => { if (enTab(e, t.v, diaVer, hoy)) c[t.v] = (c[t.v] || 0) + 1; });
     });
     return c;
-  }, [conCamisetas, ahora]);
+  }, [conCamisetas, diaVer, hoy, esDeQuien]);
 
+  // 📋 Siempre en orden de número (el más viejo primero); mayoristas por día de entrega
   const visibles = useMemo(() => {
-    const base = tab === "entregados" ? entregados : conCamisetas.filter((e) => enTab(e, tab, ymdCR(ahora)));
+    const base = tab === "entregados" ? entregados : conCamisetas.filter((e) => enTab(e, tab, diaVer, hoy) && esDeQuien(e));
     const palabras = q.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/\s+/).filter(Boolean);
-    if (!palabras.length) return base;
-    return base.filter((e) => {
-      const t = [`#${e.numero}`, e.cliente, e.nota, ...(e.items || []).flatMap((i) => [i.camiseta, i.talla, i.dorsal, i.vendedor])]
+    const filtrados = !palabras.length ? base : base.filter((e) => {
+      const t = [`#${e.numero}`, e.cliente, e.nota, e.empacador, ...(e.items || []).flatMap((i) => [i.camiseta, i.talla, i.dorsal, i.vendedor])]
         .join(" ").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
       return palabras.every((p) => t.includes(p));
     });
-  }, [tab, conCamisetas, entregados, q, ahora]);
+    return [...filtrados].sort((a, b) => (tab === "mayoristas" ? String(a.entregaEl).localeCompare(String(b.entregaEl)) : 0) || (a.numero || 0) - (b.numero || 0));
+  }, [tab, conCamisetas, entregados, q, diaVer, hoy, esDeQuien]);
 
   // ⎋ Escape cierra la foto grande
   useEffect(() => {
@@ -271,7 +336,9 @@ export default function EmpaquePage({ user, isSuperUser }) {
             <span className="em-eyebrow"><FaBoxOpen /> Alistado de pedidos</span>
             <h1 className="em-title">Empaque</h1>
             <p className="em-sub">
-              Lo de hoy: lo que entró desde el cierre de ayer ({horaBonita(horaAyer)}) {cerrado ? `hasta las ${horaBonita(horaHoy)}` : "hasta ahora"}. Marcá cada camiseta cuando ya esté en el paquete.
+              {esHoy
+                ? <>Lo de hoy: lo que entró desde el cierre de ayer ({horaBonita(horaAyer)}) {cerrado ? `hasta las ${horaBonita(horaHoy)}` : "hasta ahora"}. Marcá cada camiseta cuando ya esté en el paquete.</>
+                : <>Lo del {diaBonito(diaVer)}: lo que entró del cierre del {diaBonito(ymdMas(diaVer, -1))} ({horaBonita(horaAyer)}) al cierre del {diaBonito(diaVer)} ({horaBonita(horaDe(diaVer))}).</>}
             </p>
           </div>
           <div className="em-head-btns">
@@ -287,12 +354,59 @@ export default function EmpaquePage({ user, isSuperUser }) {
           </div>
         </header>
 
-        {cerrado && (
+        {/* 🗓️ DÍA QUE SE VE (de cierre a cierre) */}
+        <div className="em-dia">
+          <button type="button" className="em-dia-flecha" aria-label="Día anterior" onClick={() => setDia(ymdMas(diaVer, -1))}><FaChevronLeft /></button>
+          <label className={`em-dia-txt ${esHoy ? "is-hoy" : ""}`}>
+            <small>{esHoy ? "Hoy" : diaVer === ymdMas(hoy, -1) ? "Ayer" : diaVer === ymdMas(hoy, 1) ? "Mañana" : diaVer < hoy ? "Día pasado" : "Próximo"}</small>
+            <b><FaCalendarAlt /> {diaBonito(diaVer)}</b>
+            <input type="date" aria-label="Escoger día" value={diaVer} max={ymdMas(hoy, 14)}
+              onChange={(ev) => ev.target.value && setDia(ev.target.value === hoy ? null : ev.target.value)} />
+          </label>
+          <button type="button" className="em-dia-flecha" aria-label="Día siguiente" disabled={diaVer >= ymdMas(hoy, 14)} onClick={() => { const d = ymdMas(diaVer, 1); setDia(d === hoy ? null : d); }}><FaChevronRight /></button>
+          {!esHoy && <button type="button" className="em-dia-hoy" onClick={() => setDia(null)}>Volver a hoy</button>}
+        </div>
+
+        {/* 🧑‍🔧 EMPACADOR */}
+        <div className="em-quien" role="tablist" aria-label="Empacador">
+          {[{ v: "todos", t: "Todos" }, ...empacadores.map((n) => ({ v: n, t: n })), ...(conteoQuien.sin || filtroQuien === "sin" ? [{ v: "sin", t: "Sin asignar" }] : [])].map((o) => (
+            <button key={o.v} type="button" role="tab" aria-selected={filtroQuien === o.v}
+              className={`em-quien-btn ${filtroQuien === o.v ? "is-on" : ""} ${o.v === "sin" && conteoQuien.sin ? "is-alerta" : ""}`}
+              onClick={() => setQuien(o.v)}>
+              {o.v !== "todos" && o.v !== "sin" && <FaUserCheck />} {o.t} <span>{conteoQuien[o.v] || 0}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* 🧑‍🔧 Empaques de antes del reparto por turnos: se reparten de una vez */}
+        {conteoQuien.sin > 0 && (
+          <button type="button" className="em-alerta is-repartir" onClick={async () => {
+            try {
+              const r = await api("/repartir", { method: "POST" });
+              toastHOT.success(`${r.repartidos} ${r.repartidos === 1 ? "empaque repartido" : "empaques repartidos"} entre ${empacadores.join(" y ")}`);
+              cargar();
+            } catch (err) { toastHOT.error(err.message); }
+          }}>
+            <FaUserCheck /> {conteoQuien.sin === 1 ? "Hay 1 empaque sin empacador" : `Hay ${conteoQuien.sin} empaques sin empacador`}. Tocá aquí para repartirlos entre {empacadores.join(" y ")}.
+          </button>
+        )}
+
+        {esHoy && cerrado && (
           <div className="em-cerrado">
             <FaLock />
             <span>
               <b>Cerrado a las {horaBonita(horaHoy)}.</b> Ya no se puede cambiar nada; solo se ve lo que entró antes del cierre.
               {despues > 0 && ` ${despues} ${despues === 1 ? "camiseta entró" : "camisetas entraron"} después: salen mañana.`}
+            </span>
+          </div>
+        )}
+        {!esHoy && (
+          <div className={`em-cerrado ${diaCerrado ? "" : "is-futuro"}`}>
+            {diaCerrado ? <FaLock /> : <FaCalendarAlt />}
+            <span>
+              {diaCerrado
+                ? <><b>Viendo el {diaBonito(diaVer)}</b> (ya cerró): todo lo que entró en esa tanda, alistado o no.</>
+                : <><b>Viendo el {diaBonito(diaVer)}</b>: lo que ya entró para ese día (después del cierre de hoy{diaVer > ymdMas(hoy, 1) ? " y mayoristas de ese día" : ""}).</>}
             </span>
           </div>
         )}
@@ -344,16 +458,40 @@ export default function EmpaquePage({ user, isSuperUser }) {
                       <span className="em-num">#{e.numero}</span>
                       <h2 className="em-cliente">{e.cliente}</h2>
                       {e.entregaEl && (
-                        <button type="button" className={`em-mayorista ${e.entregaEl <= ymdCR(ahora) ? "is-hoy" : ""}`} title="Cambiar el día de entrega"
+                        <button type="button" className={`em-mayorista ${e.entregaEl <= hoy ? "is-hoy" : ""}`} title="Cambiar el día de entrega"
                           onClick={() => setEditDia({ empaque: e, fecha: e.entregaEl })}>
-                          <FaCalendarAlt /> Mayorista · {e.entregaEl === ymdCR(ahora) ? "se entrega hoy" : e.entregaEl < ymdCR(ahora) ? `era el ${diaBonito(e.entregaEl)}` : `entrega ${diaBonito(e.entregaEl)}`}
+                          <FaCalendarAlt /> Mayorista · {e.entregaEl === hoy ? "se entrega hoy" : e.entregaEl < hoy ? `era el ${diaBonito(e.entregaEl)}` : `entrega ${diaBonito(e.entregaEl)}`}
                         </button>
                       )}
+                      {/* 🚚 Guía / entrega (solo para ver; la guía se hace en la venta o se pega desde /guias) */}
+                      {e.guia?.numero ? (
+                        <span className="em-entrega is-guia"><FaTruck /> {e.guia.tipo} · {e.guia.numero}</span>
+                      ) : e.entrega === "tienda" ? (
+                        <span className="em-entrega is-tienda"><FaStore /> Recoge en tienda</span>
+                      ) : e.entrega ? (
+                        <span className="em-entrega is-falta"><FaTruck /> {ENTREGA_TXT[e.entrega]} · falta la guía</span>
+                      ) : null}
                     </div>
                     <span className={`em-pill ${est.c}`}>
                       {est.t}{r.estado !== "entregado" && r.total ? ` ${r.alistadas}/${r.total}` : ""}
                     </span>
                   </div>
+
+                  {/* 🧑‍🔧 Quién lo empaca (se asigna solo por turnos; tocar el otro se la pasa) */}
+                  {abierto && (
+                    <div className="em-asignar" role="group" aria-label="Empacador">
+                      <small>Empaca</small>
+                      {empacadores.map((n) => {
+                        const on = sinTildes(e.empacador) === sinTildes(n);
+                        return (
+                          <button key={n} type="button" aria-pressed={on} className={`em-asignar-btn ${on ? "is-on" : ""}`} onClick={() => asignar(e, n)}>
+                            {on && <FaCheck />} {n}
+                          </button>
+                        );
+                      })}
+                      {!e.empacador && <em className="em-asignar-falta">sin asignar</em>}
+                    </div>
+                  )}
 
                   {r.total > 0 && abierto && (
                     <div className="em-bar" aria-hidden="true"><i style={{ width: `${Math.round((r.alistadas / r.total) * 100)}%` }} /></div>
@@ -392,7 +530,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                           {quitar && abierto && (
                             <button type="button" className="em-mini is-red" onClick={() => accion(() => api(`/${e._id}/quitada`, { method: "POST", body: { itemId: it._id } }), "Listo, ya no está en el paquete")}>Ya la saqué</button>
                           )}
-                          {!anulada && abierto && (!cerrado || (e.entregaEl && e.entregaEl > ymdCR(ahora))) && (
+                          {!anulada && abierto && (!diaCerrado || (e.entregaEl && e.entregaEl > hoy)) && (
                             sacando === it._id ? (
                               <span className="em-confirm">
                                 <button type="button" className="em-mini is-red" onClick={() => { setSacando(""); accion(() => api(`/${e._id}/items/${it._id}`, { method: "DELETE" }), "Camiseta sacada del empaque (la venta sigue igual)"); }}>Sacar</button>
@@ -485,20 +623,27 @@ export default function EmpaquePage({ user, isSuperUser }) {
       )}
 
 
-      {/* 🏬 BURBUJA: lo que hay que traer de Bodega 2 */}
+      {/* 🏬 BURBUJAS: lo que hay que traer de Bodega 1 y de Bodega 2 (tanda del día que se ve) */}
       {!cargando && (
-        <button type="button" className={`em-b2 ${deBodega2.length ? "" : "is-zero"}`} onClick={() => setVerBodega2(true)} title="Traer de Bodega 2">
-          <FaWarehouse />
-          <span className="em-b2-txt">Bodega 2</span>
-          <b>{deBodega2.length}</b>
-        </button>
+        <div className="em-bodegas">
+          {["Bodega 1", "Bodega 2"].map((b) => (
+            <button key={b} type="button" className={`em-b2 ${b === "Bodega 1" ? "is-b1" : ""} ${traerDe[b].length ? "" : "is-zero"}`} onClick={() => setVerBodega(b)} title={`Traer de ${b}`}>
+              <FaWarehouse />
+              <span className="em-b2-txt">{b}</span>
+              <i className="em-b2-num" aria-hidden="true">{b.slice(-1)}</i>
+              <b>{traerDe[b].length}</b>
+            </button>
+          ))}
+        </div>
       )}
 
-      {verBodega2 && (
-        <ModalShell size="sm" onClose={() => setVerBodega2(false)} icon={FaWarehouse} eyebrow="Empaque" title="Traer de Bodega 2"
-          subtitle={deBodega2.length ? `${deBodega2.length} ${deBodega2.length === 1 ? "camiseta" : "camisetas"} sin alistar${cerrado ? " (antes del cierre)" : ""}` : "No hay nada pendiente de Bodega 2."}>
+      {verBodega && (
+        <ModalShell size="sm" onClose={() => setVerBodega("")} icon={FaWarehouse} eyebrow={`Empaque · ${esHoy ? "hoy" : diaBonito(diaVer)}`} title={`Traer de ${verBodega}`}
+          subtitle={traerDe[verBodega].length
+            ? `${traerDe[verBodega].length} ${traerDe[verBodega].length === 1 ? "camiseta" : "camisetas"} sin alistar${diaCerrado ? " (antes del cierre)" : ""}${filtroQuien !== "todos" ? ` · ${filtroQuien === "sin" ? "sin asignar" : filtroQuien}` : ""}`
+            : `No hay nada pendiente de ${verBodega}.`}>
           <ul className="em-b2-lista">
-            {deBodega2.map((it) => (
+            {traerDe[verBodega].map((it) => (
               <li key={`${it.empaque._id}-${it._id}`}>
                 {it.imagen ? (
                   <button type="button" className="em-thumb is-zoom" title="Ver foto grande"
@@ -509,7 +654,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                 <span className="em-item-info">
                   <strong>{it.camiseta}</strong>
                   <small>{[it.talla && `Talla ${it.talla}`, it.dorsal && `👕 ${it.dorsal}`].filter(Boolean).join(" · ")}</small>
-                  <small className="em-b2-cliente">#{it.empaque.numero} · {it.empaque.cliente}</small>
+                  <small className="em-b2-cliente">#{it.empaque.numero} · {it.empaque.cliente}{it.empaque.empacador ? ` · ${it.empaque.empacador}` : ""}</small>
                 </span>
               </li>
             ))}

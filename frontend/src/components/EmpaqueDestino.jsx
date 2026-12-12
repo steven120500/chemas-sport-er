@@ -2,51 +2,74 @@
 // 📦 "¿A qué empaque va?" — lo usan el modal de venta (ProductAdminEditor) y "Mandar a empaque" de /history.
 // Con el nombre del cliente busca empaques ABIERTOS parecidos (GET /api/empaques/sugerencias) para agregar ahí
 // la camiseta en vez de crear otro (así no depende de cómo se escribió el nombre).
-// ⚠️ Estilos en index.css (sección "EMPAQUE", clases ed-*). Valor: { mandar, empaqueId, nota, mayorista, entregaEl }; onChange = setState.
+// 🚦 Si hay empaques abiertos del cliente NINGUNO viene marcado (hay que escoger a mano; antes se iban al que no era).
+//    Mientras busca sale "Buscando…" y no deja registrar (faltaEmpaque en utils/empaque.js).
+// 🔒 El backend solo sugiere empaques que todavía aceptan ventas (normales de la tanda abierta; mayoristas hasta su día).
+// 🚚 Entrega: guía de mensajero / Correos (se abre el modal de guía al terminar), recoge en tienda o guía después (se pega desde /guias).
+// ⚠️ Estilos en index.css (sección "EMPAQUE", clases ed-*). Valor: ver EMPAQUE_INICIAL; onChange = setState.
 import { useEffect, useRef, useState } from "react";
-import { FaBoxOpen, FaPlus, FaCalendarAlt } from "react-icons/fa";
+import { FaBoxOpen, FaPlus, FaCalendarAlt, FaMotorcycle, FaEnvelope, FaStore, FaClock } from "react-icons/fa";
 import { API_BASE } from "../authFetch";
 import { EMPAQUE_INICIAL, diaBonito, proximoJueves, ymdCR } from "../utils/empaque";
 
-const norm = (s = "") => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const ENTREGAS = [
+  { v: "mensajero", t: "Guía mensajero", icon: FaMotorcycle, c: "#0f2d5c" },
+  { v: "correos", t: "Guía Correos", icon: FaEnvelope, c: "#0f2d5c" },
+  { v: "tienda", t: "Recoge en tienda", icon: FaStore, c: "#16a34a" },
+  { v: "despues", t: "Guía después", icon: FaClock, c: "#71717a" },
+];
 
 export default function EmpaqueDestino({ cliente, value, onChange, permitirApagar = true }) {
   const v = value || EMPAQUE_INICIAL;
   // onChange es un setState: se le pasa una función para no pisar cambios hechos mientras se buscaba
-  const set = (patch) => onChange((prev) => ({ ...(prev || EMPAQUE_INICIAL), ...patch }));
+  const set = (patch) => onChange((prev) => {
+    const base = prev || EMPAQUE_INICIAL;
+    return { ...base, ...(typeof patch === "function" ? patch(base) : patch) };
+  });
   const [sugerencias, setSugerencias] = useState([]);
-  const [buscando, setBuscando] = useState(false);
-  const elegidoAMano = useRef(false); // si el usuario ya escogió, no se le cambia solo
+  const elegidoAMano = useRef(false); // escogió "Empaque nuevo" a mano: se respeta aunque cambie la lista
 
   // 🔎 Empaques abiertos parecidos al nombre (con pausa de 300 ms mientras escribe)
   useEffect(() => {
     const q = (cliente || "").trim();
-    if (!v.mandar || q.length < 2) { setSugerencias([]); return undefined; }
+    if (!v.mandar || q.length < 2) {
+      setSugerencias([]);
+      set({ buscando: false, empaqueId: v.mandar && q.length ? "" : null, guiaYa: "" });
+      return undefined;
+    }
     let vigente = true;
-    setBuscando(true);
+    set({ buscando: true });
     const t = setTimeout(async () => {
+      let lista = [];
       try {
         const res = await fetch(`${API_BASE}/api/empaques/sugerencias?q=${encodeURIComponent(q)}`);
-        const lista = res.ok ? await res.json() : [];
-        if (!vigente) return;
-        setSugerencias(Array.isArray(lista) ? lista : []);
-        // Mismo nombre exacto → se preselecciona ese empaque (si no escogieron a mano)
-        if (!elegidoAMano.current) {
-          const igual = (lista || []).find((e) => norm(e.cliente) === norm(q));
-          if (igual) set({ empaqueId: igual._id });
-          else set((lista || []).length ? {} : { empaqueId: "" });
-        }
-      } catch {
-        if (vigente) setSugerencias([]);
-      } finally {
-        if (vigente) setBuscando(false);
-      }
+        lista = res.ok ? await res.json() : [];
+      } catch { lista = []; }
+      if (!vigente) return;
+      lista = Array.isArray(lista) ? lista : [];
+      setSugerencias(lista);
+      // 🚦 Nada preseleccionado: sin empaques abiertos → nuevo; con empaques → se queda lo que escogió si sigue en la lista
+      set((prev) => {
+        if (!lista.length) return { buscando: false, empaqueId: "", guiaYa: "" };
+        const sigue = prev.empaqueId && lista.some((e) => e._id === prev.empaqueId);
+        if (sigue) return { buscando: false };
+        if (prev.empaqueId === "" && elegidoAMano.current) return { buscando: false };
+        return { buscando: false, empaqueId: null, guiaYa: "" };
+      });
     }, 300);
     return () => { vigente = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cliente, v.mandar]);
 
-  const escoger = (id) => { elegidoAMano.current = true; set({ empaqueId: id }); };
+  const escoger = (e) => {
+    elegidoAMano.current = !e;
+    if (!e) return set({ empaqueId: "", guiaYa: "" });
+    const guiaYa = e.guia?.numero ? `${e.guia.tipo || "Guía"} ${e.guia.numero}` : "";
+    // 🚚 Si ese empaque ya decía cómo se entrega, se toma eso (solo porque lo escogieron a mano)
+    set((prev) => ({ empaqueId: e._id, guiaYa, entrega: prev.entrega || (e.entrega === "tienda" ? "tienda" : "") }));
+  };
+
+  const hayOpciones = sugerencias.length > 0;
 
   return (
     <div className="md-section ed-box">
@@ -65,35 +88,42 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
 
       {v.mandar && (
         <>
-          {sugerencias.length > 0 && (
+          {/* ⏳ Mientras busca no se muestra nada para escoger (así no se escoge a ciegas) */}
+          {v.buscando ? (
+            <div className="ed-buscando"><span className="md-spinner is-dark" /> Buscando si {(cliente || "").trim() ? <b>{cliente.trim()}</b> : "el cliente"} ya tiene un empaque abierto…</div>
+          ) : hayOpciones ? (
             <div className="ed-opciones" role="radiogroup" aria-label="Empaque">
-              <small className="ed-ayuda">Este cliente ya tiene un empaque abierto. ¿La agregamos ahí?</small>
+              <small className={`ed-ayuda ${v.empaqueId === null ? "is-falta" : ""}`}>
+                {v.empaqueId === null ? "👉 Este cliente ya tiene empaque abierto. Escogé a cuál va (o uno nuevo):" : "Empaque escogido:"}
+              </small>
               {sugerencias.map((e) => {
                 const r = e.resumen || {};
                 return (
                   <button key={e._id} type="button" role="radio" aria-checked={v.empaqueId === e._id}
-                    className={`ed-op ${v.empaqueId === e._id ? "is-on" : ""}`} onClick={() => escoger(e._id)}>
+                    className={`ed-op ${v.empaqueId === e._id ? "is-on" : ""}`} onClick={() => escoger(e)}>
                     <span className="ed-radio" />
                     <span className="ed-op-txt">
                       <b>Agregar a #{e.numero} · {e.cliente}</b>
                       <small>
                         {r.total || 0} {r.total === 1 ? "camiseta" : "camisetas"} · {r.alistadas || 0} alistadas
                         {e.entregaEl ? ` · 🗓️ mayorista, entrega ${diaBonito(e.entregaEl)}` : ""}
+                        {e.guia?.numero ? ` · guía ${e.guia.numero}` : ""}
                       </small>
                     </span>
                   </button>
                 );
               })}
-              <button type="button" role="radio" aria-checked={!v.empaqueId} className={`ed-op ${!v.empaqueId ? "is-on" : ""}`} onClick={() => escoger("")}>
+              <button type="button" role="radio" aria-checked={v.empaqueId === ""} className={`ed-op ${v.empaqueId === "" ? "is-on" : ""}`} onClick={() => escoger(null)}>
                 <span className="ed-radio" />
                 <span className="ed-op-txt"><b><FaPlus style={{ fontSize: 10, marginRight: 4 }} />Empaque nuevo</b><small>Es otro pedido aparte</small></span>
               </button>
             </div>
-          )}
-          {buscando && !sugerencias.length && <small className="ed-ayuda">Buscando empaques abiertos…</small>}
+          ) : (cliente || "").trim().length >= 2 ? (
+            <div className="ed-nuevo"><FaPlus /> <span><b>Empaque nuevo</b><small>Este cliente no tiene empaques abiertos hoy.</small></span></div>
+          ) : null}
 
           {/* 🗓️ Mayorista: acumula toda la semana y se entrega el día que se escoja (solo para un empaque nuevo) */}
-          {!v.empaqueId && (
+          {v.empaqueId === "" && !v.buscando && (
             <div className="ed-mayorista">
               <label className="md-switch">
                 <span className="md-switch-text">
@@ -113,11 +143,37 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
             </div>
           )}
 
+          {/* 🚚 ENTREGA: hacer la guía de una vez, recoge en tienda o la guía después (desde /guias) */}
+          {!v.buscando && v.empaqueId !== null && (
+            v.guiaYa ? (
+              <small className="ed-ayuda">🚚 Ese empaque ya tiene la {v.guiaYa}.</small>
+            ) : (
+              <div className="ed-entrega">
+                <span className={`md-label ${!v.entrega ? "is-falta" : ""}`}>{v.entrega ? "Entrega" : "👉 ¿Cómo se entrega?"}</span>
+                <div className="ed-entrega-ops" role="radiogroup" aria-label="Entrega">
+                  {ENTREGAS.map((o) => (
+                    <button key={o.v} type="button" role="radio" aria-checked={v.entrega === o.v} style={{ "--c": o.c }}
+                      className={`ed-ent ${v.entrega === o.v ? "is-on" : ""}`} onClick={() => set({ entrega: o.v })}>
+                      <o.icon /> {o.t}
+                    </button>
+                  ))}
+                </div>
+                <small className="ed-ayuda">
+                  {v.entrega === "mensajero" || v.entrega === "correos"
+                    ? "Al registrar se abre la guía con los datos del cliente."
+                    : v.entrega === "despues"
+                      ? "Cuando la hagás en /guias, tocá 📦 en la guía para pegársela a este empaque."
+                      : v.entrega === "tienda" ? "Sin guía: el cliente lo recoge." : ""}
+                </small>
+              </div>
+            )
+          )}
+
           {/* 📝 La observación aparece en la tarjeta del empaque */}
           <label className="md-field">
             <span className="md-label">Observación</span>
             <textarea className="md-input" rows={2} maxLength={500} value={v.nota || ""} onChange={(e) => set({ nota: e.target.value })}
-              placeholder="Poné alguna nota para quien alista (ej: envolver para regalo, va por mensajero, debe ₡5.000)" />
+              placeholder="Poné alguna nota para quien alista (ej: envolver para regalo, debe ₡5.000)" />
             <small className="ed-ayuda">Sale en la tarjeta del empaque en /empaque.</small>
           </label>
         </>

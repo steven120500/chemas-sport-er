@@ -8,6 +8,7 @@ import {
 } from "react-icons/fa";
 import { toast as toastHOT } from "react-hot-toast";
 import GuiasCorreos from "./GuiasCorreos";
+import AsignarGuiaEmpaque from "./AsignarGuiaEmpaque"; // 📦 pegarle la guía a un empaque
 import { generarPdfMensajero, textoFechaEntrega } from "../utils/guiasPdf";
 import { lugarSinMensajero, mensajeSinMensajero } from "../utils/coberturaMensajero";
 import UBICACIONES from "../utils/crUbicaciones.json";
@@ -43,6 +44,7 @@ export default function GuiasPage() {
 
   // Estado para la paginación de 10 en 10
   const [paginaActual, setPaginaActual] = useState(1);
+  const [guiaAEmpaque, setGuiaAEmpaque] = useState(null); // 📦 { tipo, numero, nombre, datos }
   const guiasPorPagina = 10;
 
   // Estado para saber qué celda específica se está editando: { rowId, field }
@@ -1328,6 +1330,16 @@ export default function GuiasPage() {
                                     <FaPrint size={12} />
                                   </button>
 
+                                  {/* 📦 Pegar la guía a un empaque de /empaque */}
+                                  <button
+                                    onClick={() => setGuiaAEmpaque({ tipo: "Mensajero", numero: g.numeroGuia, nombre: g.nombre, datos: g })}
+                                    disabled={!g.numeroGuia}
+                                    className="p-2.5 bg-black text-white rounded-xl transition-all cursor-pointer shadow-sm"
+                                    title="Pegar esta guía a un empaque"
+                                  >
+                                    <FaBoxOpen size={12} />
+                                  </button>
+
                                   {/* Botón Eliminar Individual */}
                                   <button
                                     onClick={() => eliminarGuia(g)}
@@ -1383,6 +1395,7 @@ export default function GuiasPage() {
         )}
 
       </div>
+      {guiaAEmpaque && <AsignarGuiaEmpaque guia={guiaAEmpaque} onClose={() => setGuiaAEmpaque(null)} />}
     </div>
   );
 }

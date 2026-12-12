@@ -4,7 +4,7 @@ import { toast as toastHOT } from "react-hot-toast";
 import { FaTimes, FaStore, FaWarehouse, FaBoxOpen, FaPlus, FaTshirt, FaUser, FaCheck } from "react-icons/fa";
 import ModalShell from "./ModalShell";
 import EmpaqueDestino from "./EmpaqueDestino";
-import { EMPAQUE_INICIAL, empaquePayload } from "../utils/empaque"; // 📦 a qué empaque va la venta
+import { EMPAQUE_INICIAL, empaquePayload, faltaEmpaque, quiereGuia, abrirGuiaEmpaque } from "../utils/empaque"; // 📦 a qué empaque va la venta
 
 const TALLAS_ADULTO = ["S", "M", "L", "XL", "XXL", "3XL", "4XL"];
 const TALLAS_NINO = ["16", "18", "20", "22", "24", "26", "28"];
@@ -350,12 +350,18 @@ export default function ProductAdminEditor({
       const dbUpdatedProduct = await res.json();
       const infoEmpaque = dbUpdatedProduct._empaque; // 📦 resultado de mandarla al empaque
       delete dbUpdatedProduct._empaque;
+      const empaqueEscogido = empaque;
       setPurchasedDorsalIdxs([]);
       setEmpaque(EMPAQUE_INICIAL);
       onSaveSuccess(dbUpdatedProduct);
       if (isSale && infoEmpaque) {
         if (infoEmpaque.error) toast.error(`La venta quedó, pero no entró al empaque: ${infoEmpaque.error} Mandala desde el historial.`, { autoClose: 9000 });
-        else toast.info(`📦 ${infoEmpaque.nuevo ? "Empaque nuevo" : "Agregada al empaque"} #${infoEmpaque.numero} · ${infoEmpaque.cliente}`);
+        else {
+          if (infoEmpaque.cerradoEn) toast.warn(`🔒 El empaque #${infoEmpaque.cerradoEn} ya había cerrado: la camiseta fue a uno nuevo, #${infoEmpaque.numero}.`, { autoClose: 9000 });
+          else toast.info(`📦 ${infoEmpaque.nuevo ? "Empaque nuevo" : "Agregada al empaque"} #${infoEmpaque.numero} · ${infoEmpaque.cliente}`);
+          // 🚚 Escogió hacer la guía de una vez: se abre con los datos del empaque
+          if (quiereGuia(empaqueEscogido) && !infoEmpaque.tieneGuia) abrirGuiaEmpaque(infoEmpaque._id, empaqueEscogido.entrega);
+        }
       }
 
       if (isSale) {
@@ -770,7 +776,7 @@ export default function ProductAdminEditor({
                       toast.error("Debes ingresar el nombre del cliente para registrar la venta.", { style: { background: '#fff', color: '#000' }});
                       return;
                     }
-                    const falta = impresionFaltante();
+                    const falta = impresionFaltante() || faltaEmpaque(empaque); // 📦 empaque y entrega escogidos a mano
                     if (falta) return toast.error(falta);
                     setConfirmCommission(true);
                   }}
@@ -874,6 +880,7 @@ export default function ProductAdminEditor({
               </p>
               <p className="md-hint" style={{ marginTop: 8 }}>
                 {empaque.mandar ? (empaque.empaqueId ? "📦 Se agrega a su empaque abierto." : "📦 Va a un empaque nuevo.") : "Sin empaque (ya se entregó)."}
+                {empaque.mandar && !empaque.guiaYa && ({ mensajero: " 🛵 Después se abre la guía de mensajero.", correos: " 📮 Después se abre la guía de Correos.", tienda: " 🏬 Recoge en tienda.", despues: " ⏳ La guía se hace después." }[empaque.entrega] || "")}
               </p>
             </div>
           )}

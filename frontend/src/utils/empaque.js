@@ -1,5 +1,24 @@
 // 📦 Empaque: valor inicial del selector "¿a qué empaque va?" (EmpaqueDestino) y lo que se manda al backend.
-export const EMPAQUE_INICIAL = { mandar: true, empaqueId: "", nota: "", mayorista: false, entregaEl: "" };
+// empaqueId: null = todavía no escogió (si el cliente ya tiene empaques abiertos hay que escoger a mano, nada viene marcado);
+//            "" = empaque nuevo; id = agregar a ese. buscando = se están buscando sus empaques (no deja registrar).
+// entrega: "" = sin escoger · "mensajero" | "correos" (se abre la guía al terminar) · "tienda" (recoge) · "despues" (la guía se pega luego desde /guias).
+// guiaYa = el empaque escogido ya tiene guía (no se pregunta la entrega).
+export const EMPAQUE_INICIAL = { mandar: true, empaqueId: null, nota: "", mayorista: false, entregaEl: "", entrega: "", buscando: false, guiaYa: "" };
+
+/** 🚦 Qué falta escoger en "Mandar a empaque" ('' = todo bien) */
+export function faltaEmpaque(v) {
+  if (!v?.mandar) return "";
+  if (v.buscando) return "Esperá un toque: estoy buscando si el cliente ya tiene un empaque abierto.";
+  if (v.empaqueId === null || v.empaqueId === undefined) return "Escogé a qué empaque va: uno de los abiertos o “Empaque nuevo”.";
+  if (!v.guiaYa && !v.entrega) return "Escogé la entrega: guía de mensajero, guía de Correos, recoge en tienda o guía después.";
+  return "";
+}
+
+/** 🚚 ¿Hay que abrir el modal de la guía después de registrar? */
+export const quiereGuia = (v) => Boolean(v?.mandar && !v.guiaYa && (v.entrega === "mensajero" || v.entrega === "correos"));
+
+/** Abre el modal de guía de ese empaque (lo escucha GuiaEmpaqueGlobal, montado en App) */
+export const abrirGuiaEmpaque = (id, entrega) => window.dispatchEvent(new CustomEvent("empaque:hacer-guia", { detail: { id, entrega } }));
 
 /** 'YYYY-MM-DD' de Costa Rica */
 export const ymdCR = (d = new Date()) => new Date(d.getTime() - 6 * 3600000).toISOString().slice(0, 10);
@@ -24,6 +43,7 @@ export const diaBonito = (ymd) => {
  *  Con empaqueId (uno abierto) la nota se suma a la que ya tenía. entregaEl = día de entrega del mayorista ('' = normal). */
 export function empaquePayload(v, cliente) {
   if (!v?.mandar) return null;
-  const nuevo = { cliente: (cliente || "").trim(), nota: (v.nota || "").trim(), entregaEl: v.mayorista ? v.entregaEl || proximoJueves() : "" };
+  const entrega = ["mensajero", "correos", "tienda"].includes(v.entrega) ? v.entrega : undefined; // "despues" = no se toca
+  const nuevo = { cliente: (cliente || "").trim(), nota: (v.nota || "").trim(), entregaEl: v.mayorista && !v.empaqueId ? v.entregaEl || proximoJueves() : "", entrega };
   return v.empaqueId ? { empaqueId: v.empaqueId, nuevo } : { nuevo };
 }

@@ -6,7 +6,7 @@ import { extractGuideData, juntarGuias, parseLogDetails } from "../utils/histori
 import { API_BASE as API_EMPAQUES } from "../authFetch";
 import ModalShell from "./ModalShell";
 import EmpaqueDestino from "./EmpaqueDestino";
-import { EMPAQUE_INICIAL, empaquePayload } from "../utils/empaque"; // 📦 mandar ventas al empaque
+import { EMPAQUE_INICIAL, empaquePayload, faltaEmpaque, quiereGuia, abrirGuiaEmpaque } from "../utils/empaque"; // 📦 mandar ventas al empaque
 
 const esVentaLog = (log) => /vendi|rebaj/i.test(log?.action || "");
 
@@ -49,6 +49,8 @@ export default function HistoryPage({ isSuperUser = false }) {
   const mandarAEmpaque = async (close) => {
     if (mandando || !aEmpaque) return;
     if (!empaqueDest.empaqueId && !aEmpaque.cliente.trim()) return toastHOT.error("Poné el nombre del cliente.");
+    const falta = faltaEmpaque({ ...empaqueDest, mandar: true }); // 📦 empaque y entrega escogidos a mano
+    if (falta) return toastHOT.error(falta);
     setMandando(true);
     try {
       const destino = empaquePayload({ ...empaqueDest, mandar: true }, aEmpaque.cliente);
@@ -60,7 +62,8 @@ export default function HistoryPage({ isSuperUser = false }) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "No se pudo mandar al empaque");
       const e = data.empaque;
-      toastHOT.success(`📦 ${data.agregadas} ${data.agregadas === 1 ? "camiseta" : "camisetas"} en el empaque #${e.numero} · ${e.cliente}${data.repetidas ? ` (${data.repetidas} ya estaban en un empaque)` : ""}`, { duration: 5000 });
+      toastHOT.success(`📦 ${data.agregadas} ${data.agregadas === 1 ? "camiseta" : "camisetas"} en el empaque #${e.numero} · ${e.cliente}${data.repetidas ? ` (${data.repetidas} ya estaban en un empaque)` : ""}${data.cerradoEn ? ` · el #${data.cerradoEn} ya había cerrado` : ""}`, { duration: 6000 });
+      if (quiereGuia({ ...empaqueDest, mandar: true }) && !e.guia?.numero) abrirGuiaEmpaque(e._id, empaqueDest.entrega); // 🚚
       setSelectedLogs([]);
       close();
     } catch (err) {

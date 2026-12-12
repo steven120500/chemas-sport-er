@@ -39,6 +39,7 @@ import PagoResultado from './components/PagoResultado'; // 💳 Vuelta desde Til
 import VentasWebPage from './components/VentasWebPage'; // 👑 Ventas de la tienda online (súper admin)
 import SinpesPage from './components/SinpesPage'; // 💸 Validación de SINPEs (correos BCR de Outlook)
 import EmpaquePage from './components/EmpaquePage'; // 📦 Empaque: pedidos por alistar
+import GuiaEmpaqueGlobal from './components/GuiaEmpaqueGlobal'; // 🚚 guía del empaque justo después de la venta
 import { CartProvider } from './cart/CartContext';
 import { EVENTO_APARTADAS } from './cart/useCart';
 
@@ -664,6 +665,7 @@ function MainApp() {
         )}
         <ToastContainer />
         <Toaster position="top-center" reverseOrder={false} />
+        {user && <GuiaEmpaqueGlobal />}
 
         {/* ================= HEADER GLOBAL ================= */}
         <TopBanner />

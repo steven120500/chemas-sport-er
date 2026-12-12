@@ -14,6 +14,7 @@ import {
 } from "react-icons/fa";
 import { toast as toastHOT } from "react-hot-toast";
 import ModalShell from "./ModalShell";
+import AsignarGuiaEmpaque from "./AsignarGuiaEmpaque"; // 📦 pegarle la guía a un empaque
 import { generarPdfOficialCorreos } from "../utils/guiasPdf";
 import { REMITENTE_CORREOS } from "../utils/tiendaFisica";
 
@@ -22,6 +23,7 @@ const API_BASE = "https://chemas-sport-er-backend.onrender.com";
 
 export default function GuiasCorreos() {
   const [provincias, setProvincias] = useState([]);
+  const [guiaAEmpaque, setGuiaAEmpaque] = useState(null); // 📦 { tipo, numero, nombre, datos }
   const [cantones, setCantones] = useState([]);
   const [distritos, setDistritos] = useState([]);
   const [sucursales, setSucursales] = useState([]);
@@ -963,6 +965,14 @@ export default function GuiasCorreos() {
                           </button>
                           <button
                             type="button"
+                            onClick={() => setGuiaAEmpaque({ tipo: "Correos", numero: item.enviold, nombre: item.nombre, datos: item })}
+                            className="bg-[#0f2d5c] hover:bg-blue-900 text-white p-2 rounded-lg text-xs transition-colors cursor-pointer"
+                            title="Pegar esta guía a un empaque"
+                          >
+                            📦
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleEliminarGuia(item)}
                             className="bg-red-50 hover:bg-red-600 text-red-600 hover:text-white p-2 rounded-lg text-xs transition-colors cursor-pointer"
                             title="Eliminar guía del historial"
@@ -1054,6 +1064,7 @@ export default function GuiasCorreos() {
           )}
         </ModalShell>
       )}
+      {guiaAEmpaque && <AsignarGuiaEmpaque guia={guiaAEmpaque} onClose={() => setGuiaAEmpaque(null)} />}
     </div>
   );
 }
