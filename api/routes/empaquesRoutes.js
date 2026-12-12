@@ -255,6 +255,21 @@ router.post('/:id/alistar', async (req, res) => {
   }
 });
 
+/* ================= CHECK "YA SE TRAJO" (burbujas Bodega 1 / Bodega 2 / Tienda) ================= */
+router.post('/:id/traida', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const it = e.items.id(req.body?.itemId);
+    if (!it) return res.status(404).json({ error: 'Esa camiseta ya no está en el empaque.' });
+    const lista = req.body?.lista !== false;
+    it.traida = lista ? { por: req.user.name, at: new Date() } : undefined;
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al guardar el check');
+  }
+});
+
 /* ================= YA LA SAQUÉ (camiseta anulada que estaba alistada) ================= */
 router.post('/:id/quitada', async (req, res) => {
   try {

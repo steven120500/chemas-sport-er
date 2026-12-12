@@ -23,6 +23,7 @@ const itemSchema = new mongoose.Schema(
     webIndex:   { type: Number, default: undefined }, // 🌐 camiseta N de la orden web (OrdenWeb.items[N]); el check va a las dos
     nueva:      { type: Boolean, default: false }, // 🔴 entró cuando el empaque ya se estaba alistando / ya tenía guía
     alistado:   { type: quienCuando, default: undefined },
+    traida:     { type: quienCuando, default: undefined }, // 🏬 ya la trajeron de su bodega/tienda (check de las burbujas)
     anulada:    { type: quienCuando, default: undefined }, // la venta se anuló
     quitada:    { type: quienCuando, default: undefined }, // confirmaron que la sacaron del paquete
   },

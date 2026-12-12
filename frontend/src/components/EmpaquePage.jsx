@@ -7,7 +7,8 @@
 // 🧑‍🔧 Cada empaque nuevo se reparte solo por turnos (uno para Ulises, uno para Johan: EMPAQUE_EMPACADORES); todos ven todo
 //    y arriba se filtra Todos / Ulises / Johan. En la tarjeta se puede pasar al otro.
 // 📋 Las tarjetas van en orden de número (el más viejo primero), así no saltan cuando algo cambia.
-// 🏬 Burbujas Bodega 1 / Bodega 2: lo que hay que traer de cada bodega (sin alistar) en la tanda del día que se ve.
+// 🏬 Burbujas Bodega 1 / Bodega 2 / Tienda: lo que hay que traer de cada lugar (sin alistar) en la tanda del día que se ve.
+//    Cada camiseta trae un check "ya se trajo" (`item.traida`, solo se ve en las burbujas); el número cuenta las que faltan traer.
 // ⚠️ Estilos en index.css (sección "EMPAQUE", clases em-*). Datos: /api/empaques (routes/empaquesRoutes.js).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -220,6 +221,19 @@ export default function EmpaquePage({ user, isSuperUser }) {
     }
   };
 
+  // 🏬 Check "ya se trajo" de las burbujas (al instante, se devuelve si falla)
+  const traer = async (it) => {
+    const e = lista.find((x) => x._id === it.empaque._id) || it.empaque;
+    const lista_ = !it.traida?.at;
+    reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, traida: lista_ ? { por: user?.username, at: new Date().toISOString() } : undefined } : x)) });
+    try {
+      reemplazar(await api(`/${e._id}/traida`, { method: "POST", body: { itemId: it._id, lista: lista_ } }));
+    } catch (err) {
+      reemplazar(e);
+      toastHOT.error(err.message);
+    }
+  };
+
   // ⏱️ El reloj avanza cada 30 s (para que se cierre sola a la hora); si cambió el día, se vuelve a leer la hora
   useEffect(() => {
     const t = setInterval(() => setAhora(new Date()), 30000);
@@ -324,12 +338,15 @@ export default function EmpaquePage({ user, isSuperUser }) {
 
   // 🏬 Camisetas que hay que traer de cada bodega (de lo que se ve del día y todavía no está alistado)
   const traerDe = useMemo(() => {
-    const out = { "Bodega 1": [], "Bodega 2": [] };
+    const out = { "Bodega 1": [], "Bodega 2": [], Tienda: [] };
     delDiaVer.filter((e) => esDeQuien(e)).forEach((e) => e.items.forEach((i) => {
       if (!i.alistado?.at && out[i.ubicacion]) out[i.ubicacion].push({ ...i, empaque: e });
     }));
+    // las que ya se trajeron van al final (sin perder el orden)
+    Object.values(out).forEach((l) => l.sort((a, b) => Number(!!a.traida?.at) - Number(!!b.traida?.at)));
     return out;
   }, [delDiaVer, esDeQuien]);
+  const faltanTraer = (b) => traerDe[b].filter((i) => !i.traida?.at).length;
 
   // 🧑‍🔧 Pasar la tarjeta a otro empacador (se reparten solas por turnos; esto es para cambiarla a mano)
   const asignar = async (visto, nombre) => {
@@ -719,28 +736,28 @@ export default function EmpaquePage({ user, isSuperUser }) {
       )}
 
 
-      {/* 🏬 BURBUJAS: lo que hay que traer de Bodega 1 y de Bodega 2 (tanda del día que se ve) */}
+      {/* 🏬 BURBUJAS: lo que hay que traer de Bodega 1, Bodega 2 y Tienda (tanda del día que se ve) */}
       {!cargando && (
         <div className="em-bodegas">
-          {["Bodega 1", "Bodega 2"].map((b) => (
-            <button key={b} type="button" className={`em-b2 ${b === "Bodega 1" ? "is-b1" : ""} ${traerDe[b].length ? "" : "is-zero"}`} onClick={() => setVerBodega(b)} title={`Traer de ${b}`}>
-              <FaWarehouse />
+          {["Bodega 1", "Bodega 2", "Tienda"].map((b) => (
+            <button key={b} type="button" className={`em-b2 ${b === "Bodega 1" ? "is-b1" : b === "Tienda" ? "is-tienda" : ""} ${faltanTraer(b) ? "" : "is-zero"}`} onClick={() => setVerBodega(b)} title={`Traer de ${b}`}>
+              {b === "Tienda" ? <FaStore /> : <FaWarehouse />}
               <span className="em-b2-txt">{b}</span>
-              <i className="em-b2-num" aria-hidden="true">{b.slice(-1)}</i>
-              <b>{traerDe[b].length}</b>
+              <i className="em-b2-num" aria-hidden="true">{b === "Tienda" ? "T" : b.slice(-1)}</i>
+              <b>{faltanTraer(b)}</b>
             </button>
           ))}
         </div>
       )}
 
       {verBodega && (
-        <ModalShell size="sm" onClose={() => setVerBodega("")} icon={FaWarehouse} eyebrow={`Empaque · ${esHoy ? "hoy" : diaBonito(diaVer)}`} title={`Traer de ${verBodega}`}
+        <ModalShell size="sm" onClose={() => setVerBodega("")} icon={verBodega === "Tienda" ? FaStore : FaWarehouse} eyebrow={`Empaque · ${esHoy ? "hoy" : diaBonito(diaVer)}`} title={`Traer de ${verBodega}`}
           subtitle={traerDe[verBodega].length
-            ? `${traerDe[verBodega].length} ${traerDe[verBodega].length === 1 ? "camiseta" : "camisetas"} sin alistar${diaCerrado ? " (antes del cierre)" : ""}${filtroQuien !== "todos" ? ` · ${filtroQuien === "sin" ? "sin asignar" : filtroQuien}` : ""}${via !== "todas" ? ` · ${VIAS.find((o) => o.v === via)?.t}` : ""}`
+            ? `${traerDe[verBodega].length} ${traerDe[verBodega].length === 1 ? "camiseta" : "camisetas"} sin alistar · ${faltanTraer(verBodega) ? `faltan traer ${faltanTraer(verBodega)}` : "ya se trajo todo"}${diaCerrado ? " (antes del cierre)" : ""}${filtroQuien !== "todos" ? ` · ${filtroQuien === "sin" ? "sin asignar" : filtroQuien}` : ""}${via !== "todas" ? ` · ${VIAS.find((o) => o.v === via)?.t}` : ""}`
             : `No hay nada pendiente de ${verBodega}.`}>
           <ul className="em-b2-lista">
             {traerDe[verBodega].map((it) => (
-              <li key={`${it.empaque._id}-${it._id}`}>
+              <li key={`${it.empaque._id}-${it._id}`} className={it.traida?.at ? "is-traida" : ""}>
                 {it.imagen ? (
                   <button type="button" className="em-thumb is-zoom" title="Ver foto grande"
                     onClick={() => setFotoGrande({ src: cldGrande(it.imagen), titulo: `${it.camiseta}${it.talla ? ` · Talla ${it.talla}` : ""}` })}>
@@ -751,7 +768,12 @@ export default function EmpaquePage({ user, isSuperUser }) {
                   <strong>{it.camiseta}</strong>
                   <small>{[it.talla && `Talla ${it.talla}`, it.dorsal && `👕 ${it.dorsal}`].filter(Boolean).join(" · ")}</small>
                   <small className="em-b2-cliente">#{it.empaque.numero} · {it.empaque.cliente}{it.empaque.empacador ? ` · ${it.empaque.empacador}` : ""}</small>
+                  {it.traida?.at && <small className="em-b2-traida">✓ Ya se trajo{it.traida.por ? ` · ${it.traida.por}` : ""}</small>}
                 </span>
+                <button type="button" className={`em-b2-check ${it.traida?.at ? "is-on" : ""}`} onClick={() => traer(it)}
+                  title={it.traida?.at ? "Quitar \"ya se trajo\"" : "Ya se trajo"} aria-pressed={!!it.traida?.at}>
+                  <FaCheck />
+                </button>
               </li>
             ))}
           </ul>
