@@ -5023,7 +5023,7 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 .em-b2-lista li { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 12px; background: #f4f4f5; }
 .em-b2-lista .em-thumb { width: 56px; height: 64px; }
 .em-b2-cliente { color: #0f2d5c !important; font-weight: 800; }
-.em-page .em-b2.is-tienda { background: #166534; box-shadow: 0 12px 28px rgba(22,101,52,.35); }
+.em-page .em-b2.is-tienda:not(.is-zero) { background: #166534; box-shadow: 0 12px 28px rgba(22,101,52,.35); }
 .em-b2-lista li .em-item-info { flex: 1; min-width: 0; }
 .em-b2-lista li.is-traida { opacity: .55; background: #ecfdf5; }
 .em-b2-traida { color: #15803d !important; font-weight: 900; text-transform: uppercase; letter-spacing: .04em; }
