@@ -17,12 +17,13 @@ import { toast as toastHOT } from "react-hot-toast";
 import {
   FaBoxOpen, FaSearch, FaSyncAlt, FaCheck, FaRegCopy,
   FaExclamationTriangle, FaPen, FaTrashAlt, FaTimes, FaChevronLeft, FaChevronRight, FaClock, FaLock, FaWarehouse, FaCalendarAlt,
-  FaUserCheck, FaTruck, FaStore,
+  FaUserCheck, FaTruck, FaStore, FaPrint, FaEnvelope,
 } from "react-icons/fa";
 import { API_BASE, getToken } from "../authFetch";
 import { cldThumb } from "../cart/useCart";
 import ModalShell from "./ModalShell";
 import { diaBonito } from "../utils/empaque";
+import { generarPdfMensajero, generarPdfOficialCorreos } from "../utils/guiasPdf";
 
 const ESTADO = {
   por_alistar: { t: "Por alistar", c: "is-por" },
@@ -73,6 +74,32 @@ const corteDelDia = (ymd, hora) => {
   const [h, m] = (/^\d{2}:\d{2}$/.test(hora || "") ? hora : HORA_DEFAULT).split(":").map(Number);
   return new Date(Date.UTC(y, mo - 1, d, h + 6, m));
 };
+/** 🚚 Cómo sale el empaque: la guía manda; si no tiene, la entrega escogida al vender */
+const viaDe = (e) => {
+  const t = sinTildes(e?.guia?.numero ? e.guia.tipo : e?.entrega);
+  return t === "mensajero" ? "mensajero" : t === "correos" ? "correos" : t === "tienda" ? "tienda" : "sin";
+};
+const VIAS = [
+  { v: "todas", t: "Todas" },
+  { v: "mensajero", t: "Mensajero", icon: <FaTruck /> },
+  { v: "correos", t: "Correos", icon: <FaEnvelope /> },
+  { v: "tienda", t: "Tienda", icon: <FaStore /> },
+  { v: "sin", t: "Sin definir" },
+];
+
+/** 🖨️ PDF de la guía del empaque (los mismos de /guias) */
+async function imprimirGuia(e) {
+  try {
+    if (e.guia.tipo === "Correos") generarPdfOficialCorreos(e.guia.datos); // descarga sola
+    else {
+      const { doc, fileName } = await generarPdfMensajero(e.guia.datos);
+      doc.save(fileName);
+    }
+  } catch (err) {
+    toastHOT.error(err?.message || "No se pudo armar el PDF de la guía.");
+  }
+}
+
 const diaSemana = (ymd) => new Date(`${ymd}T12:00:00Z`).getUTCDay();
 const sinTildes = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const ENTREGA_TXT = { tienda: "Recoge en tienda", mensajero: "Mensajero", correos: "Correos" };
@@ -114,6 +141,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const [editDia, setEditDia] = useState(null); // 🗓️ { empaque, fecha } cambiar el día de entrega del mayorista
   const [verBodega, setVerBodega] = useState(""); // 🏬 "Bodega 1" | "Bodega 2": modal de lo que hay que traer
   const [dia, setDia] = useState(null); // 🗓️ día que se ve ('YYYY-MM-DD'; null = hoy, sigue al reloj)
+  const [via, setVia] = useState("todas"); // 🚚 filtro de entrega: "todas" | "mensajero" | "correos" | "tienda" | "sin"
   const [quien, setQuien] = useState("todos"); // 🧑‍🔧 filtro de empacador: "todos" | nombre | "sin" (empaques viejos sin asignar)
   const [ahora, setAhora] = useState(() => new Date());
 
@@ -272,17 +300,27 @@ export default function EmpaquePage({ user, isSuperUser }) {
   // 🧑‍🔧 Empacadores (vienen de la config). Todos ven todo; arranca en "Todos".
   const empacadores = useMemo(() => config?.empacadores || ["Ulises", "Johan"], [config?.empacadores]);
   const filtroQuien = quien;
-  const esDeQuien = useCallback((e, f = filtroQuien) => (f === "todos" ? true : f === "sin" ? !e.empacador : sinTildes(e.empacador) === sinTildes(f)), [filtroQuien]);
+  const esDelEmpacador = useCallback((e, f = filtroQuien) => (f === "todos" ? true : f === "sin" ? !e.empacador : sinTildes(e.empacador) === sinTildes(f)), [filtroQuien]);
+  // 🚚 Por entrega: la guía manda (Mensajero / Correos); si no tiene, lo que escogieron al vender
+  const esDeVia = useCallback((e, f = via) => (f === "todas" ? true : viaDe(e) === f), [via]);
+  // 🔎 Los dos filtros juntos (empacador × entrega): todas las vistas
+  const esDeQuien = useCallback((e) => esDelEmpacador(e) && esDeVia(e), [esDelEmpacador, esDeVia]);
   const delDiaVer = useMemo(() => conCamisetas.filter((e) => delDia(e, diaVer, hoy)), [conCamisetas, diaVer, hoy]);
+  const conteoVia = useMemo(() => {
+    const c = { todas: 0, mensajero: 0, correos: 0, tienda: 0, sin: 0 };
+    delDiaVer.filter((e) => esDelEmpacador(e)).forEach((e) => { c.todas++; c[viaDe(e)]++; });
+    return c;
+  }, [delDiaVer, esDelEmpacador]);
   const conteoQuien = useMemo(() => {
-    const c = { todos: delDiaVer.length, sin: 0 };
+    const deVia = delDiaVer.filter((e) => esDeVia(e));
+    const c = { todos: deVia.length, sin: 0 };
     empacadores.forEach((n) => { c[n] = 0; });
-    delDiaVer.forEach((e) => {
+    deVia.forEach((e) => {
       const n = empacadores.find((x) => sinTildes(x) === sinTildes(e.empacador));
       if (n) c[n]++; else c.sin++;
     });
     return c;
-  }, [delDiaVer, empacadores]);
+  }, [delDiaVer, empacadores, esDeVia]);
 
   // 🏬 Camisetas que hay que traer de cada bodega (de lo que se ve del día y todavía no está alistado)
   const traerDe = useMemo(() => {
@@ -402,6 +440,17 @@ export default function EmpaquePage({ user, isSuperUser }) {
           ))}
         </div>
 
+        {/* 🚚 ENTREGA (se combina con el empacador) */}
+        <div className="em-quien is-via" role="tablist" aria-label="Entrega">
+          {VIAS.filter((o) => o.v !== "sin" || conteoVia.sin || via === "sin").map((o) => (
+            <button key={o.v} type="button" role="tab" aria-selected={via === o.v}
+              className={`em-quien-btn ${via === o.v ? "is-on" : ""}`}
+              onClick={() => setVia(o.v)}>
+              {o.icon} {o.t} <span>{conteoVia[o.v] || 0}</span>
+            </button>
+          ))}
+        </div>
+
         {/* 🧑‍🔧 Empaques de antes del reparto por turnos: se reparten de una vez */}
         {conteoQuien.sin > 0 && (
           <button type="button" className="em-alerta is-repartir" onClick={async () => {
@@ -505,8 +554,15 @@ export default function EmpaquePage({ user, isSuperUser }) {
                       )}
                       {/* 🚚 Guía / entrega (solo para ver; la guía se hace en la venta o se pega desde /guias) */}
                       {e.guia?.numero ? (
-                        <span className="em-entrega is-guia"><FaTruck /> {e.guia.tipo} · {e.guia.numero}</span>
-                      ) : e.entrega === "tienda" ? (
+                        <span className="em-guia-fila">
+                          <span className="em-entrega is-guia"><FaTruck /> {e.guia.tipo} · {e.guia.numero}</span>
+                          {e.guia.datos && (
+                            <button type="button" className="em-guia-pdf" title="Descargar el PDF de la guía para imprimirlo" onClick={() => imprimirGuia(e)}>
+                              <FaPrint /> PDF
+                            </button>
+                          )}
+                        </span>
+                      ) :  e.entrega === "tienda" ? (
                         <span className="em-entrega is-tienda"><FaStore /> Recoge en tienda</span>
                       ) : e.entrega ? (
                         <span className="em-entrega is-falta"><FaTruck /> {ENTREGA_TXT[e.entrega]} · falta la guía</span>
@@ -680,7 +736,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
       {verBodega && (
         <ModalShell size="sm" onClose={() => setVerBodega("")} icon={FaWarehouse} eyebrow={`Empaque · ${esHoy ? "hoy" : diaBonito(diaVer)}`} title={`Traer de ${verBodega}`}
           subtitle={traerDe[verBodega].length
-            ? `${traerDe[verBodega].length} ${traerDe[verBodega].length === 1 ? "camiseta" : "camisetas"} sin alistar${diaCerrado ? " (antes del cierre)" : ""}${filtroQuien !== "todos" ? ` · ${filtroQuien === "sin" ? "sin asignar" : filtroQuien}` : ""}`
+            ? `${traerDe[verBodega].length} ${traerDe[verBodega].length === 1 ? "camiseta" : "camisetas"} sin alistar${diaCerrado ? " (antes del cierre)" : ""}${filtroQuien !== "todos" ? ` · ${filtroQuien === "sin" ? "sin asignar" : filtroQuien}` : ""}${via !== "todas" ? ` · ${VIAS.find((o) => o.v === via)?.t}` : ""}`
             : `No hay nada pendiente de ${verBodega}.`}>
           <ul className="em-b2-lista">
             {traerDe[verBodega].map((it) => (
