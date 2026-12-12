@@ -54,6 +54,18 @@ function puedeCambiarHora(user) {
   return lista.includes(sinTildes(user.name));
 }
 
+// 👀 La página /empaque (lista y lo que se hace en ella) solo la usan el súper usuario y los de EMPAQUE_USUARIOS
+// (por defecto Ulises, Johan, Jairo y Dylan). Mandar a empaque desde la venta, las sugerencias y la guía siguen para todos.
+export function puedeVerEmpaque(user) {
+  if (!user?.id) return false;
+  if (user.isSuperUser) return true;
+  const lista = (process.env.EMPAQUE_USUARIOS || 'ulises,johan,jairo,dylan').split(',').map(sinTildes).filter(Boolean);
+  return lista.includes(sinTildes(user.name));
+}
+const requireEmpaque = (req, res, next) => (puedeVerEmpaque(req.user)
+  ? next()
+  : res.status(403).json({ error: 'No tenés acceso a Empaque.' }));
+
 router.get('/config', async (req, res) => {
   try {
     res.json({ ...(await leerConfigEmpaque()), puedeEditar: puedeCambiarHora(req.user) });
@@ -94,7 +106,7 @@ router.put('/config', async (req, res) => {
 
 /* ================= LISTA =================
    vista=abiertos (todos) | entregados (últimos 150). q = cliente, número, camiseta, guía o vendedor. */
-router.get('/', async (req, res) => {
+router.get('/', requireEmpaque, async (req, res) => {
   try {
     const vista = req.query.vista === 'entregados' ? 'Entregado' : 'Abierto';
     const filtro = { estado: vista };
@@ -154,7 +166,7 @@ router.get('/sugerencias', async (req, res) => {
 
 /* ================= DESDE EL HISTORIAL =================
    { historyIds: [], empaqueId? , nuevo?: { cliente, telefono, entrega, pago, monto, nota } } */
-router.post('/desde-historial', async (req, res) => {
+router.post('/desde-historial', requireEmpaque, async (req, res) => {
   try {
     const ids = (Array.isArray(req.body?.historyIds) ? req.body.historyIds : []).filter((id) => mongoose.isValidObjectId(id)).slice(0, 60);
     if (!ids.length) return res.status(400).json({ error: 'Escogé al menos una venta.' });
@@ -176,7 +188,7 @@ router.post('/desde-historial', async (req, res) => {
 
 /* ================= 🧑‍🔧 REPARTIR LOS SIN EMPACADOR (empaques de antes del reparto por turnos) =================
    Los abiertos sin empacador se reparten por turnos en orden de número. Cualquiera con sesión. */
-router.post('/repartir', async (req, res) => {
+router.post('/repartir', requireEmpaque, async (req, res) => {
   try {
     const sin = await Empaque.find({ estado: 'Abierto', $or: [{ empacador: '' }, { empacador: { $exists: false } }] }).sort({ numero: 1 });
     const io = req.app.get('io');
@@ -207,7 +219,7 @@ router.get('/:id', async (req, res) => {
 
 /* ================= 🧑‍🔧 EMPACADOR =================
    { empacador: 'Ulises' | 'Johan' | '' } (uno de EMPAQUE_EMPACADORES; '' = sin asignar). Cualquiera con sesión. */
-router.put('/:id/empacador', async (req, res) => {
+router.put('/:id/empacador', requireEmpaque, async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;
@@ -224,7 +236,7 @@ router.put('/:id/empacador', async (req, res) => {
 });
 
 /* ================= EDITAR DATOS ================= */
-router.put('/:id', async (req, res) => {
+router.put('/:id', requireEmpaque, async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;
@@ -239,7 +251,7 @@ router.put('/:id', async (req, res) => {
 });
 
 /* ================= CHECK "YA LA ALISTÉ" ================= */
-router.post('/:id/alistar', async (req, res) => {
+router.post('/:id/alistar', requireEmpaque, async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;
@@ -256,7 +268,7 @@ router.post('/:id/alistar', async (req, res) => {
 });
 
 /* ================= CHECK "YA SE TRAJO" (burbujas Bodega 1 / Bodega 2 / Tienda) ================= */
-router.post('/:id/traida', async (req, res) => {
+router.post('/:id/traida', requireEmpaque, async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;
@@ -271,7 +283,7 @@ router.post('/:id/traida', async (req, res) => {
 });
 
 /* ================= YA LA SAQUÉ (camiseta anulada que estaba alistada) ================= */
-router.post('/:id/quitada', async (req, res) => {
+router.post('/:id/quitada', requireEmpaque, async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;
@@ -286,7 +298,7 @@ router.post('/:id/quitada', async (req, res) => {
 });
 
 /* ================= SACAR UNA CAMISETA DEL EMPAQUE (no toca la venta ni el stock) ================= */
-router.delete('/:id/items/:itemId', async (req, res) => {
+router.delete('/:id/items/:itemId', requireEmpaque, async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;
@@ -332,7 +344,7 @@ router.put('/:id/guia', async (req, res) => {
 });
 
 // ✔️ "La guía sigue bien así" (agregaron/anularon pero el monto no cambia): se quita el aviso
-router.post('/:id/guia/revisada', async (req, res) => {
+router.post('/:id/guia/revisada', requireEmpaque, async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;
@@ -345,7 +357,7 @@ router.post('/:id/guia/revisada', async (req, res) => {
   }
 });
 
-router.delete('/:id/guia', async (req, res) => {
+router.delete('/:id/guia', requireEmpaque, async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;
@@ -358,7 +370,7 @@ router.delete('/:id/guia', async (req, res) => {
 });
 
 /* ================= ENTREGADO / REABRIR ================= */
-router.post('/:id/entregar', async (req, res) => {
+router.post('/:id/entregar', requireEmpaque, async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;
@@ -378,7 +390,7 @@ router.post('/:id/entregar', async (req, res) => {
 });
 
 /* ================= HISTORIAL DE LA TARJETA ================= */
-router.get('/:id/eventos', async (req, res) => {
+router.get('/:id/eventos', requireEmpaque, async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;

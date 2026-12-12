@@ -4,7 +4,7 @@ import { toast as toastHOT } from "react-hot-toast";
 import { FaTimes, FaStore, FaWarehouse, FaBoxOpen, FaPlus, FaTshirt, FaUser, FaCheck } from "react-icons/fa";
 import ModalShell from "./ModalShell";
 import EmpaqueDestino from "./EmpaqueDestino";
-import { EMPAQUE_INICIAL, empaquePayload, faltaEmpaque, quiereGuia, abrirGuiaEmpaque } from "../utils/empaque"; // 📦 a qué empaque va la venta
+import { EMPAQUE_INICIAL, empaquePayload, faltaEmpaque } from "../utils/empaque"; // 📦 a qué empaque va la venta
 
 const TALLAS_ADULTO = ["S", "M", "L", "XL", "XXL", "3XL", "4XL"];
 const TALLAS_NINO = ["16", "18", "20", "22", "24", "26", "28"];
@@ -266,7 +266,8 @@ export default function ProductAdminEditor({
     return "";
   };
 
-  const handleSave = async (clientName = "", isSale = false) => {
+  // conEmpaque: "Solo actualizar" del modal (cambios) también puede mandar a empaque, sin comisionar
+  const handleSave = async (clientName = "", isSale = false, conEmpaque = false) => {
     if (loading) return;
     const id = product?._id || product?.id;
     if (!id || !isLikelyObjectId(id)) return toast.error("ID de producto inválido");
@@ -316,7 +317,7 @@ export default function ProductAdminEditor({
         sellerName: displayName,
         user: displayName,
         isSale: Boolean(isSale),
-        empaque: isSale ? empaquePayload(empaque, finalCustomer) : null, // 📦
+        empaque: isSale || conEmpaque ? empaquePayload(empaque, finalCustomer) : null, // 📦 (también en cambios: va al empaque pero no comisiona)
         details: `${clientTag}[ID:${id}] | ${getInventoryChanges().join(" | ")}`, 
       };
       
@@ -350,17 +351,14 @@ export default function ProductAdminEditor({
       const dbUpdatedProduct = await res.json();
       const infoEmpaque = dbUpdatedProduct._empaque; // 📦 resultado de mandarla al empaque
       delete dbUpdatedProduct._empaque;
-      const empaqueEscogido = empaque;
       setPurchasedDorsalIdxs([]);
       setEmpaque(EMPAQUE_INICIAL);
       onSaveSuccess(dbUpdatedProduct);
-      if (isSale && infoEmpaque) {
-        if (infoEmpaque.error) toast.error(`La venta quedó, pero no entró al empaque: ${infoEmpaque.error} Mandala desde el historial.`, { autoClose: 9000 });
+      if (infoEmpaque) {
+        if (infoEmpaque.error) toast.error(`${isSale ? "La venta" : "El cambio"} quedó, pero no entró al empaque: ${infoEmpaque.error} Mandala desde el historial.`, { autoClose: 9000 });
         else {
           if (infoEmpaque.cerradoEn) toast.warn(`🔒 El empaque #${infoEmpaque.cerradoEn} ya había cerrado: la camiseta fue a uno nuevo, #${infoEmpaque.numero}.`, { autoClose: 9000 });
           else toast.info(`📦 ${infoEmpaque.nuevo ? "Empaque nuevo" : "Agregada al empaque"} #${infoEmpaque.numero} · ${infoEmpaque.cliente}`);
-          // 🚚 Escogió hacer la guía de una vez: se abre con los datos del empaque
-          if (quiereGuia(empaqueEscogido) && !infoEmpaque.tieneGuia) abrirGuiaEmpaque(infoEmpaque._id, empaqueEscogido.entrega);
         }
       }
 
@@ -758,10 +756,12 @@ export default function ProductAdminEditor({
                 <button
                   type="button"
                   onClick={() => {
-                    const falta = impresionFaltante();
+                    // 🔁 Cambio: no comisiona, pero si el switch de empaque está prendido igual va a empaque
+                    if (empaque.mandar && !buyerName.trim()) return toast.error("Para mandarla a empaque ingresá el nombre del cliente (o apagá “Mandar a empaque”).");
+                    const falta = impresionFaltante() || faltaEmpaque(empaque);
                     if (falta) return toast.error(falta);
                     setShowBuyerModal(false);
-                    handleSave(buyerName.trim(), false);
+                    handleSave(buyerName.trim(), false, true);
                     setBuyerName("");
                   }}
                   disabled={loading}
@@ -869,6 +869,7 @@ export default function ProductAdminEditor({
 
               {/* 📦 EMPAQUE: nuevo o agregar al que ya tiene abierto este cliente */}
               <EmpaqueDestino cliente={buyerName} value={empaque} onChange={setEmpaque} />
+              {empaque.mandar && <p className="md-hint">🔁 “Solo actualizar” (cambios) también la manda a empaque, pero no cuenta como venta ni comisión.</p>}
             </>
           ) : (
             <div className="md-center">
@@ -880,7 +881,7 @@ export default function ProductAdminEditor({
               </p>
               <p className="md-hint" style={{ marginTop: 8 }}>
                 {empaque.mandar ? (empaque.empaqueId ? "📦 Se agrega a su empaque abierto." : "📦 Va a un empaque nuevo.") : "Sin empaque (ya se entregó)."}
-                {empaque.mandar && !empaque.guiaYa && ({ mensajero: " 🛵 Después se abre la guía de mensajero.", correos: " 📮 Después se abre la guía de Correos.", tienda: " 🏬 Recoge en tienda.", despues: " ⏳ La guía se hace después." }[empaque.entrega] || "")}
+                {empaque.mandar && !empaque.guiaYa && ({ mensajero: " 🛵 Mensajero: la guía se hace en /guias.", correos: " 📮 Correos: la guía se hace en /guias.", tienda: " 🏬 Recoge en tienda.", despues: " ⏳ Entrega sin definir." }[empaque.entrega] || "")}
               </p>
             </div>
           )}

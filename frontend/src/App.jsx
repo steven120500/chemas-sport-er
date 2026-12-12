@@ -39,7 +39,7 @@ import PagoResultado from './components/PagoResultado'; // 💳 Vuelta desde Til
 import VentasWebPage from './components/VentasWebPage'; // 👑 Ventas de la tienda online (súper admin)
 import SinpesPage from './components/SinpesPage'; // 💸 Validación de SINPEs (correos BCR de Outlook)
 import EmpaquePage from './components/EmpaquePage'; // 📦 Empaque: pedidos por alistar
-import GuiaEmpaqueGlobal from './components/GuiaEmpaqueGlobal'; // 🚚 guía del empaque justo después de la venta
+import { puedeVerEmpaque } from './utils/empaque'; // 👀 /empaque: súper + Ulises, Johan, Jairo y Dylan
 import { CartProvider } from './cart/CartContext';
 import { EVENTO_APARTADAS } from './cart/useCart';
 
@@ -665,7 +665,6 @@ function MainApp() {
         )}
         <ToastContainer />
         <Toaster position="top-center" reverseOrder={false} />
-        {user && <GuiaEmpaqueGlobal />}
 
         {/* ================= HEADER GLOBAL ================= */}
         <TopBanner />
@@ -722,7 +721,7 @@ function MainApp() {
             <Route path="/admin" element={soloSinpesFuera(<PedidosPage isSuperUser={isSuperUser} user={user} />)} />
             <Route path="/admin/pedidos" element={<Navigate to="/admin" replace />} />
             <Route path="/ventas-web" element={soloSinpesFuera(<VentasWebPage isSuperUser={isSuperUser} puedeVer={isSuperUser || esSoloUsuarioTienda} />)} />
-            <Route path="/empaque" element={soloSinpesFuera(<EmpaquePage isSuperUser={isSuperUser} user={user} />)} />
+            <Route path="/empaque" element={soloSinpesFuera(user && !isSuperUser && !puedeVerEmpaque(user) ? <Navigate to="/" replace /> : <EmpaquePage isSuperUser={isSuperUser} user={user} />)} />
             <Route path="/sinpes" element={<SinpesPage isSuperUser={isSuperUser} puedeVer={Boolean(user)} />} />
             <Route path="/checkout/resultado" element={<PagoResultado />} />
             <Route path="/ubicacion" element={<UbicacionPage />} />

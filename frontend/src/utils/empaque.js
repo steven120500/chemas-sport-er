@@ -1,7 +1,7 @@
 // 📦 Empaque: valor inicial del selector "¿a qué empaque va?" (EmpaqueDestino) y lo que se manda al backend.
 // empaqueId: null = todavía no escogió (si el cliente ya tiene empaques abiertos hay que escoger a mano, nada viene marcado);
 //            "" = empaque nuevo; id = agregar a ese. buscando = se están buscando sus empaques (no deja registrar).
-// entrega: "" = sin escoger · "mensajero" | "correos" (se abre la guía al terminar) · "tienda" (recoge) · "despues" (la guía se pega luego desde /guias).
+// entrega: "" = sin escoger · "mensajero" | "correos" · "tienda" (recoge) · "despues" (sin definir). La guía siempre se hace desde /guias.
 // guiaYa = el empaque escogido ya tiene guía (no se pregunta la entrega).
 export const EMPAQUE_INICIAL = { mandar: true, empaqueId: null, nota: "", mayorista: false, entregaEl: "", entrega: "", buscando: false, guiaYa: "" };
 
@@ -10,15 +10,10 @@ export function faltaEmpaque(v) {
   if (!v?.mandar) return "";
   if (v.buscando) return "Esperá un toque: estoy buscando si el cliente ya tiene un empaque abierto.";
   if (v.empaqueId === null || v.empaqueId === undefined) return "Escogé a qué empaque va: uno de los abiertos o “Empaque nuevo”.";
-  if (!v.guiaYa && !v.entrega) return "Escogé la entrega: guía de mensajero, guía de Correos, recoge en tienda o guía después.";
+  if (!v.guiaYa && !v.entrega) return "Escogé la entrega: mensajero, Correos, recoge en tienda o sin definir.";
   return "";
 }
 
-/** 🚚 ¿Hay que abrir el modal de la guía después de registrar? */
-export const quiereGuia = (v) => Boolean(v?.mandar && !v.guiaYa && (v.entrega === "mensajero" || v.entrega === "correos"));
-
-/** Abre el modal de guía de ese empaque (lo escucha GuiaEmpaqueGlobal, montado en App) */
-export const abrirGuiaEmpaque = (id, entrega) => window.dispatchEvent(new CustomEvent("empaque:hacer-guia", { detail: { id, entrega } }));
 
 /** 'YYYY-MM-DD' de Costa Rica */
 export const ymdCR = (d = new Date()) => new Date(d.getTime() - 6 * 3600000).toISOString().slice(0, 10);
@@ -46,4 +41,14 @@ export function empaquePayload(v, cliente) {
   const entrega = ["mensajero", "correos", "tienda"].includes(v.entrega) ? v.entrega : undefined; // "despues" = no se toca
   const nuevo = { cliente: (cliente || "").trim(), nota: (v.nota || "").trim(), entregaEl: v.mayorista && !v.empaqueId ? v.entregaEl || proximoJueves() : "", entrega };
   return v.empaqueId ? { empaqueId: v.empaqueId, nuevo } : { nuevo };
+}
+
+/** 👀 ¿Ve la página /empaque? Súper usuario o Ulises, Johan, Jairo y Dylan (copia de EMPAQUE_USUARIOS del backend).
+ *  Mandar a empaque desde la venta sigue para todos. */
+export const EMPAQUE_USUARIOS = ["ulises", "johan", "jairo", "dylan"];
+const sinTildes = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+export function puedeVerEmpaque(user) {
+  if (!user) return false;
+  if (user.isSuperUser) return true;
+  return EMPAQUE_USUARIOS.includes(sinTildes(user.username || user.name));
 }

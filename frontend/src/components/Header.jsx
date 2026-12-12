@@ -5,6 +5,7 @@ import { useCart } from "../cart/useCart";
 import { ShoppingCart } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import logo from "../assets/logo.png";
+import { puedeVerEmpaque } from "../utils/empaque"; // 👀 quién ve /empaque
 import {
   FaUser, FaTimes, FaHistory, FaUserPlus, FaUsers, FaSignOutAlt, FaChevronRight,
   FaPercentage, FaTruck, FaStore, FaClipboardList, FaCashRegister, FaMoneyCheckAlt, FaBoxOpen,
@@ -184,7 +185,7 @@ export default function Header({
         esAdminTienda && { key: "tienda", icon: FaStore, label: "Tienda física", onClick: () => navigate("/tienda"), featured: true },
         esAdminTienda && { key: "ventas-web", icon: FaCashRegister, label: "Ventas web", onClick: () => navigate("/ventas-web"), featured: true },
         { key: "sinpes", icon: FaMoneyCheckAlt, label: "Validación de SINPEs", onClick: () => navigate("/sinpes"), featured: true },
-        { key: "empaque", icon: FaBoxOpen, label: "Empaque", onClick: () => navigate("/empaque"), featured: true },
+        (isSuperUser || puedeVerEmpaque(user)) && { key: "empaque", icon: FaBoxOpen, label: "Empaque", onClick: () => navigate("/empaque"), featured: true },
         { key: "pedidos", icon: FaClipboardList, label: "Pedidos", onClick: () => navigate("/admin") },
         { key: "comisiones", icon: FaPercentage, label: "Comisiones", onClick: () => navigate("/comisiones") },
         { key: "guias", icon: FaTruck, label: "Guías", onClick: () => navigate("/guias") },

@@ -5,7 +5,7 @@
 // 🚦 Si hay empaques abiertos del cliente NINGUNO viene marcado (hay que escoger a mano; antes se iban al que no era).
 //    Mientras busca sale "Buscando…" y no deja registrar (faltaEmpaque en utils/empaque.js).
 // 🔒 El backend solo sugiere empaques que todavía aceptan ventas (normales de la tanda abierta; mayoristas hasta su día).
-// 🚚 Entrega: guía de mensajero / Correos (se abre el modal de guía al terminar), recoge en tienda o guía después (se pega desde /guias).
+// 🚚 Entrega: mensajero / Correos / recoge en tienda / sin definir. La guía ya no se hace aquí: se hace en /guias y con 📦 se pega al empaque.
 // ⚠️ Estilos en index.css (sección "EMPAQUE", clases ed-*). Valor: ver EMPAQUE_INICIAL; onChange = setState.
 import { useEffect, useRef, useState } from "react";
 import { FaBoxOpen, FaPlus, FaCalendarAlt, FaMotorcycle, FaEnvelope, FaStore, FaClock } from "react-icons/fa";
@@ -13,10 +13,10 @@ import { API_BASE } from "../authFetch";
 import { EMPAQUE_INICIAL, diaBonito, proximoJueves, ymdCR } from "../utils/empaque";
 
 const ENTREGAS = [
-  { v: "mensajero", t: "Guía mensajero", icon: FaMotorcycle, c: "#0f2d5c" },
-  { v: "correos", t: "Guía Correos", icon: FaEnvelope, c: "#0f2d5c" },
+  { v: "mensajero", t: "Mensajero", icon: FaMotorcycle, c: "#0f2d5c" },
+  { v: "correos", t: "Correos", icon: FaEnvelope, c: "#0f2d5c" },
   { v: "tienda", t: "Recoge en tienda", icon: FaStore, c: "#16a34a" },
-  { v: "despues", t: "Guía después", icon: FaClock, c: "#71717a" },
+  { v: "despues", t: "Sin definir", icon: FaClock, c: "#71717a" },
 ];
 
 export default function EmpaqueDestino({ cliente, value, onChange, permitirApagar = true }) {
@@ -143,7 +143,7 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
             </div>
           )}
 
-          {/* 🚚 ENTREGA: hacer la guía de una vez, recoge en tienda o la guía después (desde /guias) */}
+          {/* 🚚 ENTREGA: cómo se entrega (la guía se hace después desde /guias) */}
           {!v.buscando && v.empaqueId !== null && (
             v.guiaYa ? (
               <small className="ed-ayuda">🚚 Ese empaque ya tiene la {v.guiaYa}.</small>
@@ -159,11 +159,9 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
                   ))}
                 </div>
                 <small className="ed-ayuda">
-                  {v.entrega === "mensajero" || v.entrega === "correos"
-                    ? "Al registrar se abre la guía con los datos del cliente."
-                    : v.entrega === "despues"
-                      ? "Cuando la hagás en /guias, tocá 📦 en la guía para pegársela a este empaque."
-                      : v.entrega === "tienda" ? "Sin guía: el cliente lo recoge." : ""}
+                  {v.entrega === "tienda"
+                    ? "Sin guía: el cliente lo recoge."
+                    : v.entrega ? "La guía se hace en /guias: ahí tocá 📦 en la guía para pegársela a este empaque." : ""}
                 </small>
               </div>
             )
