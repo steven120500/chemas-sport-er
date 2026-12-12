@@ -1,14 +1,9 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { toast as toastHOT } from "react-hot-toast";
-import { FaFilter, FaCalendarAlt, FaChevronLeft, FaChevronRight, FaTrash, FaTimes, FaSearch, FaBoxOpen, FaCheck } from "react-icons/fa";
+import { FaFilter, FaCalendarAlt, FaChevronLeft, FaChevronRight, FaTrash, FaTimes, FaSearch } from "react-icons/fa";
 import { useNavigate } from "react-router-dom";
-import { extractGuideData, juntarGuias, parseLogDetails } from "../utils/historialCopia";
-import { API_BASE as API_EMPAQUES } from "../authFetch";
-import ModalShell from "./ModalShell";
-import EmpaqueDestino from "./EmpaqueDestino";
-import { EMPAQUE_INICIAL, empaquePayload, faltaEmpaque, quiereGuia, abrirGuiaEmpaque } from "../utils/empaque"; // 📦 mandar ventas al empaque
+import { extractGuideData, juntarGuias } from "../utils/historialCopia";
 
-const esVentaLog = (log) => /vendi|rebaj/i.test(log?.action || "");
 
 const API_BASE = "https://chemas-sport-er-backend.onrender.com";
 
@@ -33,46 +28,6 @@ export default function HistoryPage({ isSuperUser = false }) {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [selectedLogs, setSelectedLogs] = useState([]);
-  // 📦 "Mandar a empaque": { ids, cliente } mientras el modal está abierto
-  const [aEmpaque, setAEmpaque] = useState(null);
-  const [empaqueDest, setEmpaqueDest] = useState(EMPAQUE_INICIAL);
-  const [mandando, setMandando] = useState(false);
-
-  const abrirEmpaque = (ids) => {
-    const ventas = logs.filter((l) => ids.includes(l._id) && esVentaLog(l));
-    if (!ventas.length) return toastHOT.error("Escogé al menos una venta (los ajustes y ediciones no van a empaque).");
-    const cliente = parseLogDetails(ventas[0]).cliente;
-    setEmpaqueDest({ ...EMPAQUE_INICIAL, mandar: true });
-    setAEmpaque({ ids: ventas.map((l) => l._id), cliente: cliente === "No especificado" ? "" : cliente });
-  };
-
-  const mandarAEmpaque = async (close) => {
-    if (mandando || !aEmpaque) return;
-    if (!empaqueDest.empaqueId && !aEmpaque.cliente.trim()) return toastHOT.error("Poné el nombre del cliente.");
-    const falta = faltaEmpaque({ ...empaqueDest, mandar: true }); // 📦 empaque y entrega escogidos a mano
-    if (falta) return toastHOT.error(falta);
-    setMandando(true);
-    try {
-      const destino = empaquePayload({ ...empaqueDest, mandar: true }, aEmpaque.cliente);
-      const res = await fetch(`${API_EMPAQUES}/api/empaques/desde-historial`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ historyIds: aEmpaque.ids, ...destino }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "No se pudo mandar al empaque");
-      const e = data.empaque;
-      toastHOT.success(`📦 ${data.agregadas} ${data.agregadas === 1 ? "camiseta" : "camisetas"} en el empaque #${e.numero} · ${e.cliente}${data.repetidas ? ` (${data.repetidas} ya estaban en un empaque)` : ""}${data.cerradoEn ? ` · el #${data.cerradoEn} ya había cerrado` : ""}`, { duration: 6000 });
-      if (quiereGuia({ ...empaqueDest, mandar: true }) && !e.guia?.numero) abrirGuiaEmpaque(e._id, empaqueDest.entrega); // 🚚
-      setSelectedLogs([]);
-      close();
-    } catch (err) {
-      toastHOT.error(err.message);
-    } finally {
-      setMandando(false);
-    }
-  };
-
   const storedUser = useMemo(() => {
     try {
       const raw = localStorage.getItem("user");
@@ -450,15 +405,6 @@ export default function HistoryPage({ isSuperUser = false }) {
                               >
                                   <span>Copiar</span>
                               </button>
-                              {esVentaLog(log) && (
-                                <button
-                                  type="button"
-                                  onClick={() => abrirEmpaque([log._id])}
-                                  className="w-full mt-2 py-2.5 bg-white hover:bg-gray-100 rounded-xl text-[11px] font-black tracking-wider uppercase transition-all flex items-center justify-center gap-2 cursor-pointer border border-gray-200 text-black"
-                                >
-                                  <FaBoxOpen /> <span>Mandar a empaque</span>
-                                </button>
-                              )}
                           </div>
                         )}
                       </li>
@@ -491,36 +437,7 @@ export default function HistoryPage({ isSuperUser = false }) {
                 JUNTAR Y COPIAR ({selectedLogs.length})
              </button>
            )}
-           <button onClick={() => abrirEmpaque(selectedLogs)} className="hp-float-empaque">
-              <FaBoxOpen /> EMPAQUE ({selectedLogs.length})
-           </button>
         </div>
-      )}
-
-      {/* 📦 MANDAR VENTAS AL EMPAQUE */}
-      {aEmpaque && (
-        <ModalShell
-          size="sm"
-          onClose={() => setAEmpaque(null)}
-          icon={FaBoxOpen}
-          eyebrow="Empaque"
-          title="Mandar a empaque"
-          subtitle={`${aEmpaque.ids.length} ${aEmpaque.ids.length === 1 ? "venta" : "ventas"}: aparecen en /empaque para alistarlas. No toca el stock.`}
-          footer={(close) => (
-            <>
-              <button type="button" className="md-btn is-ghost" onClick={close}>Cancelar</button>
-              <button type="button" className="md-btn is-primary" disabled={mandando} onClick={() => mandarAEmpaque(close)}>
-                {mandando ? <span className="md-spinner" /> : <FaCheck />} Mandar
-              </button>
-            </>
-          )}
-        >
-          <label className="md-field">
-            <span className="md-label">Cliente</span>
-            <input className="md-input" value={aEmpaque.cliente} onChange={(e) => setAEmpaque((s) => ({ ...s, cliente: e.target.value }))} placeholder="Nombre del cliente" />
-          </label>
-          <EmpaqueDestino cliente={aEmpaque.cliente} value={empaqueDest} onChange={setEmpaqueDest} permitirApagar={false} />
-        </ModalShell>
       )}
 
     </div>
