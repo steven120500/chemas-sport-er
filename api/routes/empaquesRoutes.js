@@ -6,11 +6,11 @@ import express from 'express';
 import mongoose from 'mongoose';
 import Empaque, { normCliente } from '../models/Empaque.js';
 import History from '../models/History.js';
-import EmpaqueConfig, { horaValida, leerConfigEmpaque, ymdCR } from '../models/EmpaqueConfig.js';
+import EmpaqueConfig, { empacadoresEmpaque, horaValida, leerConfigEmpaque, ymdCR } from '../models/EmpaqueConfig.js';
 import { ADMIN_ROOM } from '../utils/realtime.js';
 import { requireAuth, requireSuper } from '../middleware/auth.js';
 import {
-  agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
+  siguienteEmpacador, aceptaVentas, agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
 } from '../utils/empaques.js';
 
 const router = express.Router();
@@ -118,28 +118,32 @@ router.get('/', async (req, res) => {
 });
 
 /* ================= SUGERENCIAS AL VENDER =================
-   Empaques ABIERTOS cuyo cliente se parece a lo que se está escribiendo en el modal de venta. */
+   Empaques ABIERTOS cuyo cliente se parece a lo que se está escribiendo en el modal de venta.
+   🔒 Solo los que todavía aceptan ventas: un empaque normal de una tanda ya cerrada (pasó la hora de cierre) no sale;
+   un mayorista sí, hasta el cierre de su día.
+   paraGuia=1 (desde /guias, para pegarle una guía hecha a mano): todos los abiertos, aunque ya hayan cerrado;
+   sin nombre trae los más recientes sin guía. */
 router.get('/sugerencias', async (req, res) => {
   try {
+    const paraGuia = req.query.paraGuia === '1';
     const q = normCliente(req.query.q || '');
     const palabras = q.split(' ').filter((p) => p.length >= 2);
-    if (!palabras.length) return res.json([]);
-    const todos = await Empaque.find({ estado: 'Abierto' }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, entregaEl: 1, items: 1, guia: 1, cambioAt: 1 }).lean();
-    // 🗓️ Un mayorista cuyo día de entrega ya cerró no recibe más: lo nuevo va a otro empaque (el de la otra semana)
-    const { hoy, cerrado } = await leerConfigEmpaque();
-    const abiertos = todos.filter((e) => !e.entregaEl || e.entregaEl > hoy || (e.entregaEl === hoy && !cerrado));
+    if (!palabras.length && !paraGuia) return res.json([]);
+    const todos = await Empaque.find({ estado: 'Abierto' }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, entregaEl: 1, items: 1, guia: 1, cambioAt: 1, createdAt: 1, empacador: 1 }).lean();
+    const config = await leerConfigEmpaque();
+    const abiertos = paraGuia ? todos : todos.filter((e) => aceptaVentas(e, config));
     const puntuados = abiertos
       .map((e) => {
         const suyas = (e.clienteNorm || '').split(' ');
         const coinciden = palabras.filter((p) => suyas.some((s) => s.startsWith(p) || p.startsWith(s))).length;
-        return { e, puntos: e.clienteNorm === q ? 100 : coinciden };
+        return { e, puntos: e.clienteNorm === q && q ? 100 : coinciden };
       })
-      .filter((x) => x.puntos > 0)
+      .filter((x) => (palabras.length ? x.puntos > 0 : !x.e.guia?.numero))
       .sort((a, b) => b.puntos - a.puntos || new Date(b.e.cambioAt) - new Date(a.e.cambioAt))
-      .slice(0, 5);
+      .slice(0, paraGuia ? 10 : 5);
     res.json(puntuados.map(({ e }) => {
       const { items, ...resto } = conResumen(e);
-      return { ...resto, items: undefined };
+      return { ...resto, items: undefined, guia: e.guia ? { tipo: e.guia.tipo, numero: e.guia.numero } : undefined };
     }));
   } catch (err) {
     enviarError(res, err, 'Error al buscar empaques');
@@ -162,9 +166,58 @@ router.post('/desde-historial', async (req, res) => {
       por: req.user.name,
       io: req.app.get('io'),
     });
-    res.json({ empaque: conResumen(r.empaque), agregadas: r.agregadas, repetidas: r.repetidas, noVentas: logs.length - ventas.length });
+    res.json({ empaque: conResumen(r.empaque), agregadas: r.agregadas, repetidas: r.repetidas, noVentas: logs.length - ventas.length, cerradoEn: r.cerradoEn });
   } catch (err) {
     enviarError(res, err, 'Error al mandar al empaque');
+  }
+});
+
+/* ================= 🧑‍🔧 REPARTIR LOS SIN EMPACADOR (empaques de antes del reparto por turnos) =================
+   Los abiertos sin empacador se reparten por turnos en orden de número. Cualquiera con sesión. */
+router.post('/repartir', async (req, res) => {
+  try {
+    const sin = await Empaque.find({ estado: 'Abierto', $or: [{ empacador: '' }, { empacador: { $exists: false } }] }).sort({ numero: 1 });
+    const io = req.app.get('io');
+    for (const e of sin) {
+      e.empacador = await siguienteEmpacador();
+      evento(e, `Repartido a ${e.empacador}`, req.user.name);
+      await e.save();
+      emitirEmpaque(io, e);
+    }
+    res.json({ repartidos: sin.length });
+  } catch (err) {
+    enviarError(res, err, 'Error al repartir los empaques');
+  }
+});
+
+/* ================= UNO (para hacerle la guía justo después de la venta) ================= */
+router.get('/:id', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const o = conResumen(e);
+    delete o.eventos;
+    res.json(o);
+  } catch (err) {
+    enviarError(res, err, 'Error al cargar el empaque');
+  }
+});
+
+/* ================= 🧑‍🔧 EMPACADOR =================
+   { empacador: 'Ulises' | 'Johan' | '' } (uno de EMPAQUE_EMPACADORES; '' = sin asignar). Cualquiera con sesión. */
+router.put('/:id/empacador', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const pedido = String(req.body?.empacador || '').trim();
+    const empacador = pedido ? empacadoresEmpaque().find((x) => sinTildes(x) === sinTildes(pedido)) : '';
+    if (pedido && !empacador) return res.status(400).json({ error: 'Ese empacador no está en la lista.' });
+    if ((e.empacador || '') === empacador) return res.json(conResumen(e));
+    e.empacador = empacador;
+    evento(e, empacador ? `Se lo asignó a ${empacador}` : 'Quitó el empacador', req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al asignar el empacador');
   }
 });
 

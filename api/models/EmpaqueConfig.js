@@ -43,5 +43,17 @@ export async function leerConfigEmpaque() {
   // ⏪ Cierre de AYER = desde dónde arranca lo de hoy (si ayer tuvo otra hora, se usa esa)
   const ayer = ymdCR(new Date(Date.now() - 24 * 3600000));
   const horaAyer = horaValida(dias[ayer]) ? dias[ayer] : horaNormal;
-  return { hoy, horaCierre, horaNormal, horaAyer, cambiadaHoy: Boolean(horaHoy), por: c?.por || '', at: c?.at || null, ...corteEmpaque(horaCierre) };
+  const { corte, cerrado } = corteEmpaque(horaCierre);
+  // 🪟 Inicio de la tanda que está abierta ahora: antes del cierre = cierre de ayer; pasado el cierre = cierre de hoy
+  const inicio = cerrado ? corte : corteEmpaque(horaAyer, new Date(Date.now() - 24 * 3600000)).corte;
+  const diasLimpios = Object.fromEntries(Object.entries(dias).filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && horaValida(v)));
+  return {
+    hoy, horaCierre, horaNormal, horaAyer, cambiadaHoy: Boolean(horaHoy), por: c?.por || '', at: c?.at || null,
+    corte, cerrado, inicio, dias: diasLimpios, empacadores: empacadoresEmpaque(),
+  };
+}
+
+/** 🧑‍🔧 Empacadores (EMPAQUE_EMPACADORES, separados por coma; por defecto Ulises y Johan) */
+export function empacadoresEmpaque() {
+  return (process.env.EMPAQUE_EMPACADORES || 'Ulises,Johan').split(',').map((x) => x.trim()).filter(Boolean);
 }

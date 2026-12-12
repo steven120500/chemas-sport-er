@@ -7,6 +7,16 @@
 import Empaque, { siguienteNumeroEmpaque } from '../models/Empaque.js';
 import Product from '../models/Product.js';
 import { ADMIN_ROOM } from './realtime.js';
+import { empacadoresEmpaque, leerConfigEmpaque } from '../models/EmpaqueConfig.js';
+import { Contador } from '../models/Pedido.js';
+
+/** 🧑‍🔧 Empacador del próximo empaque: por turnos (uno para Ulises, uno para Johan, …). Atómico con el contador 'empacador'. */
+export async function siguienteEmpacador() {
+  const lista = empacadoresEmpaque();
+  if (!lista.length) return '';
+  const c = await Contador.findOneAndUpdate({ _id: 'empacador' }, { $inc: { seq: 1 } }, { new: true, upsert: true });
+  return lista[(c.seq - 1) % lista.length];
+}
 
 const RETENCION_DIAS = Math.max(1, parseInt(process.env.EMPAQUES_RETENCION_DIAS, 10) || 30);
 
@@ -105,6 +115,18 @@ export function datosEmpaque(body = {}) {
 }
 
 /**
+ * 🔒 ¿Todavía se le pueden meter camisetas a este empaque?
+ * Normal: solo si es de la tanda abierta (creado desde el último cierre). Mayorista: hasta el cierre de su día.
+ */
+export function aceptaVentas(e, config) {
+  if (!e || e.estado === 'Entregado') return false;
+  const { hoy, cerrado, inicio } = config || {};
+  if (e.entregaEl) return e.entregaEl > hoy || (e.entregaEl === hoy && !cerrado);
+  if (!inicio) return true;
+  return new Date(e.createdAt || 0) >= new Date(inicio);
+}
+
+/**
  * ➕ Agrega ventas (registros de History) a un empaque.
  * destino: { empaqueId } para uno abierto, o { nuevo: { cliente, telefono, entrega, pago, monto, nota } }.
  * Las ventas que ya están en algún empaque no se repiten.
@@ -128,10 +150,23 @@ export async function agregarVentasAEmpaque({ destino = {}, logs = [], por = '',
   const filas = nuevas.flatMap((l) => itemsDeVenta(l, porId.get(String(l.productId))));
 
   let empaque;
+  let cerradoEn = null; // 🔒 número del empaque que ya había cerrado (lo nuevo se fue a otro)
   if (destino.empaqueId) {
     empaque = await Empaque.findById(destino.empaqueId);
     if (!empaque) throw Object.assign(new Error('Ese empaque ya no existe.'), { status: 404 });
     if (empaque.estado === 'Entregado') throw Object.assign(new Error(`El empaque #${empaque.numero} ya se entregó. Hacé uno nuevo.`), { status: 409 });
+    // 🔒 Ya pasó la hora de cierre de ese empaque: no se le mete nada, va a uno nuevo (mismo cliente)
+    if (!aceptaVentas(empaque, await leerConfigEmpaque())) {
+      cerradoEn = empaque.numero;
+      const viejo = empaque;
+      const datos = datosEmpaque(destino.nuevo || {});
+      empaque = new Empaque({
+        ...datos, cliente: viejo.cliente, telefono: viejo.telefono, entrega: datos.entrega || viejo.entrega,
+        entregaEl: datos.entregaEl || '', numero: await siguienteNumeroEmpaque(), empacador: await siguienteEmpacador(), creadoPor: por, items: [],
+      });
+    }
+  }
+  if (destino.empaqueId && !empaque.isNew) {
     // 📝 Lo que escribieron en la venta: la nota se suma (sin repetir) y el teléfono solo si no tenía
     const extra = datosEmpaque({ telefono: destino.nuevo?.telefono, nota: destino.nuevo?.nota });
     if (extra.telefono && !empaque.telefono) empaque.telefono = extra.telefono;
@@ -139,10 +174,13 @@ export async function agregarVentasAEmpaque({ destino = {}, logs = [], por = '',
     // 🗓️ Si al agregar la marcan como mayorista y el empaque no tenía día, se le pone
     const dia = datosEmpaque({ entregaEl: destino.nuevo?.entregaEl }).entregaEl;
     if (dia && !empaque.entregaEl) empaque.entregaEl = dia;
-  } else {
+    // 🚚 Cómo se entrega (si todavía no tiene guía)
+    const { entrega } = datosEmpaque({ entrega: destino.nuevo?.entrega });
+    if (entrega && !empaque.guia?.numero) empaque.entrega = entrega;
+  } else if (!empaque) {
     const datos = datosEmpaque(destino.nuevo || {});
     const cliente = datos.cliente || clienteDeVenta(nuevas[0]) || 'Cliente';
-    empaque = new Empaque({ ...datos, cliente, numero: await siguienteNumeroEmpaque(), creadoPor: por, items: [] });
+    empaque = new Empaque({ ...datos, cliente, numero: await siguienteNumeroEmpaque(), empacador: await siguienteEmpacador(), creadoPor: por, items: [] });
   }
 
   // 🔴 Si el empaque ya se estaba alistando (o ya tiene guía), lo que entra va marcado como NUEVA
@@ -161,7 +199,7 @@ export async function agregarVentasAEmpaque({ destino = {}, logs = [], por = '',
   if (empaque.eventos.length > 80) empaque.eventos = empaque.eventos.slice(-80);
   await empaque.save();
   emitirEmpaque(io, empaque);
-  return { empaque, agregadas: filas.length, repetidas: repetidas.size };
+  return { empaque, agregadas: filas.length, repetidas: repetidas.size, cerradoEn };
 }
 
 /** ❌ La venta se anuló: sus camisetas salen del empaque. Si se queda sin camisetas, se borra el empaque. */

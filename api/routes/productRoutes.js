@@ -549,7 +549,10 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
           por: user,
           io,
         });
-        updatedObj._empaque = { _id: String(r.empaque._id), numero: r.empaque.numero, cliente: r.empaque.cliente, agregadas: r.agregadas, nuevo: !empaqueId };
+        updatedObj._empaque = {
+          _id: String(r.empaque._id), numero: r.empaque.numero, cliente: r.empaque.cliente, agregadas: r.agregadas,
+          nuevo: !empaqueId || Boolean(r.cerradoEn), cerradoEn: r.cerradoEn, entrega: r.empaque.entrega || '', tieneGuia: Boolean(r.empaque.guia?.numero),
+        };
       } catch (e) {
         updatedObj._empaque = { error: e.message || 'No se pudo mandar al empaque' };
       }
