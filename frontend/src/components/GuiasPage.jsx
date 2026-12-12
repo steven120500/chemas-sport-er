@@ -574,7 +574,7 @@ export default function GuiasPage() {
 
   return (
     <div className="min-h-screen adm-page pt-8 sm:pt-10 pb-32 px-4 sm:px-6 lg:px-8 font-sans text-black relative">
-      <div className="max-w-5xl mx-auto">
+      <div className="max-w-7xl mx-auto">
         
         <button 
           onClick={() => navigate("/")} 
@@ -1044,7 +1044,7 @@ export default function GuiasPage() {
                           <th className="py-3.5 px-3">Teléfono</th>
                           <th className="py-3.5 px-3">¿Debe? / Monto</th>
                           <th className="py-3.5 px-3">Detalles</th>
-                          <th className="py-3.5 px-3 text-right">Acciones</th>
+                          <th className="py-3.5 px-3 text-right gp-acciones">Acciones</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-100 font-medium">
@@ -1308,7 +1308,7 @@ export default function GuiasPage() {
                               </td>
 
                               {/* ACCIONES FINALES (PDF, TÉRMICA, ELIMINAR) */}
-                              <td className="py-4 px-3 text-right whitespace-nowrap">
+                              <td className="py-4 px-3 text-right whitespace-nowrap gp-acciones">
                                 <div className="inline-flex items-center justify-end gap-1.5">
                                   
                                   {/* Botón Descargar y Compartir PDF */}

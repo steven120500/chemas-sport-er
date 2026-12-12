@@ -5313,3 +5313,6 @@ button.em-b2-check.is-on { background: #16a34a; border-color: #16a34a; color: #f
 .gpm-ok-ring { position: absolute; top: 30px; width: 76px; height: 76px; border-radius: 9999px; border: 3px solid #4cc27b; pointer-events: none; }
 .gpm-ok-check { width: 76px; height: 76px; }
 .gpm-ok-text { margin: 0; font-weight: 900; text-transform: uppercase; letter-spacing: .06em; font-size: 15px; color: #000; text-align: center; }
+
+/* 🚚 /guias: la columna de Acciones (PDF, térmica, empaque) siempre a la vista aunque la tabla se deslice */
+.gp-acciones { position: sticky; right: 0; background: #fff; box-shadow: -8px 0 12px -10px rgba(0,0,0,.25); z-index: 1; }

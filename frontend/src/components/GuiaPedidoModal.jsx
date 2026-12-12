@@ -20,6 +20,7 @@ import { API_BASE } from "../authFetch";
 import { generarPdfOficialCorreos } from "../utils/guiasPdf";
 import { saldoDe, textoRecogerRaspa } from "../utils/pedidosPago";
 import { lugarSinMensajero, mensajeSinMensajero } from "../utils/coberturaMensajero";
+import UBICACIONES from "../utils/crUbicaciones.json"; // 🗺️ provincias → cantones → distritos (mismo catálogo que /guias)
 
 // Mismas opciones que el formulario de GuiasPage (mensajero)
 const PROVINCIAS_MENSAJERO = ["Alajuela", "Cartago", "Heredia", "San José"];
@@ -31,6 +32,8 @@ const detalleOrden = (o) => {
   const n = (o?.items || []).reduce((s, i) => s + (Number(i.cantidad) || 0), 0);
   return n ? `${n} ${n === 1 ? "camiseta" : "camisetas"}` : "Paquete";
 };
+// Nombre tal como está en el catálogo (sin importar tildes/mayúsculas); si no está, se deja como vino
+const delCatalogo = (lista, nombre) => lista.find((x) => normNombre(x.n) === normNombre(nombre))?.n || nombre || "";
 const fechaLocalYMD = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -85,10 +88,13 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
   const comentarioOrden = esOrden ? [`Orden ${orden.orderNumber}`, ent.senas].filter(Boolean).join(" · ") : "";
 
   // --- Mensajero ---
+  const provIni = esOrden && PROVINCIAS_MENSAJERO.includes(ent.provincia) ? ent.provincia : "";
+  const cantonesIni = UBICACIONES.find((x) => x.n === provIni)?.c || [];
+  const cantonIni = esOrden && provIni ? delCatalogo(cantonesIni, ent.canton) : "";
   const [msj, setMsj] = useState({
-    provincia: esOrden && PROVINCIAS_MENSAJERO.includes(ent.provincia) ? ent.provincia : "",
-    canton: esOrden ? ent.canton || "" : "",
-    distrito: esOrden ? ent.distrito || "" : "",
+    provincia: provIni,
+    canton: cantonIni,
+    distrito: esOrden && provIni ? delCatalogo(cantonesIni.find((x) => x.n === cantonIni)?.d || [], ent.distrito) : "",
     debe: saldo > 0 ? "Sí" : "No", monto: saldo > 0 ? String(saldo) : "",
     meterRaspa: esOrden ? "Sí" : "No", // 🎟️ ventas web: siempre se mete raspa
     // 🎟️ Si el pedido usó raspa, el mensajero la tiene que recoger para que valga el precio
@@ -300,7 +306,16 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
     }
   };
 
-  const setM = (k) => (e) => setMsj((s) => ({ ...s, [k]: e.target.value }));
+  const setM = (k) => (e) => setMsj((s) => {
+    const v = e.target.value;
+    if (k === "provincia") return { ...s, provincia: v, canton: "", distrito: "" };
+    if (k === "canton") return { ...s, canton: v, distrito: "" };
+    return { ...s, [k]: v };
+  });
+  // 🗺️ Cantones y distritos según la provincia (si venía uno que no está en el catálogo, se deja como opción)
+  const cantonesMsj = UBICACIONES.find((x) => x.n === msj.provincia)?.c || [];
+  const distritosMsj = cantonesMsj.find((x) => x.n === msj.canton)?.d || [];
+  const conActual = (lista, actual) => (actual && !lista.includes(actual) ? [actual, ...lista] : lista);
   const setC = (k) => (e) =>
     setCcr((s) => {
       const v = e.target.value;
@@ -401,11 +416,17 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
             <div className="md-row pd-stack-sm">
               <label className="md-field">
                 <span className="md-label">Cantón *</span>
-                <input className="md-input" value={msj.canton} onChange={setM("canton")} />
+                <select className="md-input" value={msj.canton} onChange={setM("canton")} disabled={!msj.provincia}>
+                  <option value="" disabled>{msj.provincia ? "Escogé cantón" : "Primero la provincia"}</option>
+                  {conActual(cantonesMsj.map((x) => x.n), msj.canton).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
               </label>
               <label className="md-field">
                 <span className="md-label">Distrito *</span>
-                <input className="md-input" value={msj.distrito} onChange={setM("distrito")} />
+                <select className="md-input" value={msj.distrito} onChange={setM("distrito")} disabled={!msj.canton}>
+                  <option value="" disabled>{msj.canton ? "Escogé distrito" : "Primero el cantón"}</option>
+                  {conActual(distritosMsj, msj.distrito).map((x) => <option key={x} value={x}>{x}</option>)}
+                </select>
               </label>
             </div>
           </div>
