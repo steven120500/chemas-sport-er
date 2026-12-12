@@ -70,7 +70,7 @@ export async function empaqueDeOrdenWeb(ordenId, io) {
     const nota = [
       `Venta web ${orden.orderNumber}`,
       e.tipo === 'mensajero' && e.fechaEntrega ? `entrega ${e.fechaEntrega}` : '',
-      orden.notas ? String(orden.notas).slice(0, 300) : '',
+      orden.notas ? `📝 Cliente: ${String(orden.notas).trim().slice(0, 300)}` : '', // observaciones que escribió en la página
     ].filter(Boolean).join(' · ');
     const empaque = new Empaque({
       numero: await siguienteNumeroEmpaque(),

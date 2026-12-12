@@ -95,7 +95,7 @@ export function correoAvisoVenta(o) {
     })
     .join('');
   const asunto = `${prueba ? '[PRUEBA] ' : ''}🛒 Nueva venta web ${o.orderNumber} · ${colones(o.total)} · ${nombre}`;
-  const texto = `${prueba ? '[PAGO DE PRUEBA]\n' : ''}Nueva venta ${o.orderNumber} por ${colones(o.total)}\nCliente: ${nombre} · ${o.cliente?.telefono || ''} · ${o.cliente?.correo || ''}\nEntrega: ${entrega} · ${lugar}\n${(o.items || []).map((i) => `${i.cantidad}x ${i.name} (${i.talla})`).join('\n')}`;
+  const texto = `${prueba ? '[PAGO DE PRUEBA]\n' : ''}Nueva venta ${o.orderNumber} por ${colones(o.total)}\nCliente: ${nombre} · ${o.cliente?.telefono || ''}${o.cliente?.telefono2 ? ` (otro: ${o.cliente.telefono2})` : ''} · ${o.cliente?.correo || ''}\nEntrega: ${entrega} · ${lugar}\n${(o.items || []).map((i) => `${i.cantidad}x ${i.name} (${i.talla})`).join('\n')}`;
   const html = `
   <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#111">
     ${prueba ? '<div style="background:#fef3c7;color:#92400e;padding:10px 14px;border-radius:10px;margin-bottom:10px;font-weight:bold">Pago de prueba (Tilopay en modo pruebas): no se cobró nada.</div>' : ''}
@@ -108,7 +108,7 @@ export function correoAvisoVenta(o) {
         <tr><td style="padding:6px 0;color:#666;border-top:1px dashed #ddd">Envío (${entrega})</td><td style="padding:6px 0;text-align:right;border-top:1px dashed #ddd">${o.envio ? colones(o.envio) : 'Gratis'}</td></tr>
       </table>
       <p style="margin:14px 0 4px"><b>${esc(nombre)}</b> · Cédula ${esc(o.cliente?.cedula || '')}</p>
-      <p style="margin:0 0 4px">📱 <a href="https://wa.me/506${esc(o.cliente?.telefono || '')}">${esc(o.cliente?.telefono || '')}</a> · ✉️ ${esc(o.cliente?.correo || '')}</p>
+      <p style="margin:0 0 4px">📱 <a href="https://wa.me/506${esc(o.cliente?.telefono || '')}">${esc(o.cliente?.telefono || '')}</a>${o.cliente?.telefono2 ? ` · otro: <a href="https://wa.me/506${esc(o.cliente.telefono2)}">${esc(o.cliente.telefono2)}</a>` : ''} · ✉️ ${esc(o.cliente?.correo || '')}</p>
       <p style="margin:0 0 4px">📍 ${esc(entrega)}: ${esc(lugar)}</p>
       ${o.entrega?.senas ? `<p style="margin:0 0 4px;color:#444">${esc(o.entrega.senas)}</p>` : ''}
       ${o.notas ? `<p style="margin:8px 0 0;color:#92400e">📝 ${esc(o.notas)}</p>` : ''}

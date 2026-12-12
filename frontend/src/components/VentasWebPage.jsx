@@ -501,6 +501,12 @@ export default function VentasWebPage({ isSuperUser, puedeVer = isSuperUser }) {
                           <a className="vw-wa" href={`https://wa.me/506${tel}?text=${encodeURIComponent(`¡Hola ${o.cliente?.nombre}! Te escribimos de ChemaSport ER por tu orden ${o.orderNumber}.`)}`} target="_blank" rel="noopener noreferrer">
                             <FaWhatsapp /> {tel.replace(/(\d{4})(\d{4})/, "$1 $2")}
                           </a>
+                          {/* 📱 Otro número (opcional) por si no contesta el primero */}
+                          {o.cliente?.telefono2 && (
+                            <a className="vw-wa" href={`https://wa.me/506${o.cliente.telefono2}`} target="_blank" rel="noopener noreferrer" title="Otro teléfono">
+                              <FaWhatsapp /> {String(o.cliente.telefono2).replace(/(\d{4})(\d{4})/, "$1 $2")} <small>(otro)</small>
+                            </a>
+                          )}
                         </section>
 
                         {/* Entrega */}

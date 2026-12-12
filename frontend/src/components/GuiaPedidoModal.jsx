@@ -85,7 +85,7 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
   const [generando, setGenerando] = useState(false);
   const [pasoCarga, setPasoCarga] = useState(""); // texto del loading mientras se genera
   const [enviadoEmpaque, setEnviadoEmpaque] = useState(false); // ✅ animación "Ya fue enviada a empaque"
-  const comentarioOrden = esOrden ? [`Orden ${orden.orderNumber}`, ent.senas].filter(Boolean).join(" · ") : "";
+  const comentarioOrden = esOrden ? [`Orden ${orden.orderNumber}`, ent.senas, orden.cliente?.telefono2 && `Otro tel: ${orden.cliente.telefono2}`, orden.notas && `Obs: ${String(orden.notas).trim()}`].filter(Boolean).join(" · ") : ""; // 📱 otro tel + observaciones del cliente, solo en mensajero
 
   // --- Mensajero ---
   const provIni = esOrden && PROVINCIAS_MENSAJERO.includes(ent.provincia) ? ent.provincia : "";

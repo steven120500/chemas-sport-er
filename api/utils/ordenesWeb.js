@@ -437,7 +437,8 @@ export async function generarGuiaOrden(ordenId, { forzar = false, por = '' } = {
         meterRaspa: 'Sí', // 🎟️ ventas web: siempre se mete raspa
         esMayorista: 'No',
         nombreMayorista: '',
-        comentarios: [`Orden ${orden.orderNumber}`, e.senas].filter(Boolean).join(' · '),
+        // 📱 El otro teléfono (opcional) y las observaciones del cliente van en el comentario largo, junto a la ubicación (Correos usa solo el primero)
+        comentarios: [`Orden ${orden.orderNumber}`, e.senas, orden.cliente?.telefono2 && `Otro tel: ${orden.cliente.telefono2}`, orden.notas && `Obs: ${String(orden.notas).trim()}`].filter(Boolean).join(' · '),
         fechaEntrega: plan?.entregaYMD || '', // 👈 sale grande en la guía ("ENTREGAR EL martes 24 de noviembre")
         fechaYMD: ymd,
         fecha: `${fecha} ${hora}`,

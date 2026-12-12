@@ -30,6 +30,7 @@ const ordenWebSchema = new mongoose.Schema(
       nombre: String,
       apellidos: String,
       telefono: String,
+      telefono2: String, // 📱 otro número (opcional): la guía de mensajero lo lleva en los comentarios; Correos solo usa el primero
       correo: String,
     },
     entrega: {

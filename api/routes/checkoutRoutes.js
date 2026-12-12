@@ -385,11 +385,14 @@ async function armarPedido(body, { estricto = true } = {}) {
     nombre: txt(cliente.nombre, 80),
     apellidos: txt(cliente.apellidos, 80),
     telefono: txt(cliente.telefono, 20).replace(/\D/g, ''),
+    telefono2: txt(cliente.telefono2, 20).replace(/\D/g, ''), // 📱 opcional
     correo: txt(cliente.correo, 120).toLowerCase(),
   };
   if (!/^\d{9,12}$/.test(c.cedula)) return fallo(400, { error: 'Cédula inválida.' });
   if (!c.nombre || !c.apellidos) return fallo(400, { error: 'Faltan nombre o apellidos.' });
   if (!/^[2-8]\d{7}$/.test(c.telefono)) return fallo(400, { error: 'Teléfono inválido.' });
+  if (c.telefono2 && !/^[2-8]\d{7}$/.test(c.telefono2)) return fallo(400, { error: 'El otro teléfono es inválido.' });
+  if (c.telefono2 === c.telefono) c.telefono2 = '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(c.correo)) return fallo(400, { error: 'Correo inválido.' });
 
   // 📍 Entrega

@@ -28,7 +28,7 @@ const BORRADOR_KEY = "chemasport_checkout_borrador"; // solo comodidad: si recar
 const ORDEN_PENDIENTE_KEY = "chemasport_orden_pendiente"; // { orderNumber, token } por si Tilopay no devuelve returnData
 
 const FORM_INICIAL = {
-  cedula: "", nombre: "", apellidos: "", telefono: "", correo: "",
+  cedula: "", nombre: "", apellidos: "", telefono: "", telefono2: "", correo: "", // telefono2: otro número (opcional) por si no contesta
   // 🚦 Primero escoge si va con envío o lo recoge en la tienda (así no llena la dirección y marca retiro por error)
   modo: "", // "" (sin escoger) | envio | retiro
   // 📍 Luego la ubicación; con el distrito escogido aparecen las formas de envío para esa zona
@@ -91,6 +91,8 @@ const validar = (f) => {
   if (!f.nombre.trim()) e.nombre = "Escribí tu nombre";
   if (!f.apellidos.trim()) e.apellidos = "Escribí tus apellidos";
   if (!/^[2-8]\d{7}$/.test(f.telefono.replace(/\D/g, ""))) e.telefono = "Teléfono de 8 dígitos";
+  const tel2 = String(f.telefono2 || "").replace(/\D/g, "");
+  if (tel2 && !/^[2-8]\d{7}$/.test(tel2)) e.telefono2 = "Teléfono de 8 dígitos (o dejalo vacío)";
   // Correo siempre obligatorio: ahí llega la guía de Correos de CR (rastreo) y el comprobante de pago
   const correo = f.correo.trim();
   if (!correo) e.correo = "Escribí tu correo";
@@ -220,7 +222,7 @@ export default function CheckoutPage({ products = [] }) {
 
   // 📦 Lo que se le manda al backend (pago con tarjeta o registro del pedido por WhatsApp)
   const cuerpoPedido = () => ({
-    cliente: { cedula: form.cedula.replace(/\D/g, ""), nombre: form.nombre.trim(), apellidos: form.apellidos.trim(), telefono: form.telefono.replace(/\D/g, ""), correo: form.correo.trim() },
+    cliente: { cedula: form.cedula.replace(/\D/g, ""), nombre: form.nombre.trim(), apellidos: form.apellidos.trim(), telefono: form.telefono.replace(/\D/g, ""), telefono2: String(form.telefono2 || "").replace(/\D/g, ""), correo: form.correo.trim() },
     entrega: entrega === "retiro" ? { tipo: "retiro" } : { tipo: entrega, provincia: form.provincia, canton: form.canton, distrito: form.distrito, senas: esDomicilio ? form.senas.trim() : "", fechaEntrega: entrega === "mensajero" ? diaElegido.ymd : "" },
     items: validas.map((l) => ({ productId: l.productId, talla: l.talla, dorsal: l.dorsal, cantidad: l.cantidad })),
     notas: form.notas.trim(),
@@ -297,6 +299,7 @@ export default function CheckoutPage({ products = [] }) {
       `*Cédula:* ${form.cedula.replace(/\D/g, "")}`,
       `*Nombre:* ${form.nombre.trim()} ${form.apellidos.trim()}`,
       `*Teléfono:* ${form.telefono.replace(/\D/g, "")}`,
+      String(form.telefono2 || "").replace(/\D/g, "") && `*Otro teléfono:* ${String(form.telefono2).replace(/\D/g, "")}`,
       `*Correo:* ${form.correo.trim()}`,
       `*Factura electrónica:* ${form.facturaElectronica ? "Sí" : "No"}`,
     ].filter(Boolean).join("\n");
@@ -405,6 +408,18 @@ export default function CheckoutPage({ products = [] }) {
                       ) : (
                         !errores.correo && <span className="co-hint">Ahí te llega la guía de Correos para rastrear tu paquete.</span>
                       )}
+                    </>
+                  ) })}
+                </div>
+                {/* 📱 Otro número (opcional): por si no contesta el primero. Correos usa solo el primero; el mensajero, los dos */}
+                <div className="co-two">
+                  {campo({ name: "telefono2", label: "Otro teléfono", opcional: true, children: (
+                    <>
+                      <div className="co-affix">
+                        <span>+506</span>
+                        <input name="telefono2" className="co-input" value={form.telefono2 || ""} onChange={set("telefono2")} inputMode="tel" autoComplete="off" placeholder="8888 8888" maxLength={9} />
+                      </div>
+                      {!errores.telefono2 && <span className="co-hint">Por si no te podemos localizar en el primero.</span>}
                     </>
                   ) })}
                 </div>
