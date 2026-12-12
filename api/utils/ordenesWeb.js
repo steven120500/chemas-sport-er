@@ -17,6 +17,7 @@ import { liberarReservasOrden } from './reservas.js';
 import { registrarGuiaCorreos, codigoPostalCCR } from '../routes/correosRoutes.js';
 import { pdfGuiaCorreos } from './guiaPdfCorreos.js';
 import Guia from '../models/Guia.js';
+import { empaqueDeOrdenWeb, empaquesWebPendientes, guiaWebAEmpaque } from './empaqueWeb.js';
 import { readFileSync } from 'fs';
 import { planConEntrega, textoEnvio } from './fechasEnvio.js'; // 📦 cuándo sale / cuándo llega
 
@@ -146,7 +147,7 @@ export async function rebajarStockOrden(ordenId, io) {
   const movimientos = [];
   const faltantes = [];
   try {
-    for (const item of orden.items) {
+    for (const [itemIndex, item] of orden.items.entries()) {
       const product = await Product.findById(item.productId).lean();
       if (!product) {
         faltantes.push(`${item.cantidad}x ${item.name} (talla ${item.talla}): el producto ya no existe`);
@@ -175,7 +176,7 @@ export async function rebajarStockOrden(ordenId, io) {
           io,
         });
         movimientos.push({
-          productId: item.productId, talla: item.talla, ubicacion: ubi.etiqueta, cantidad: tomar,
+          itemIndex, productId: item.productId, talla: item.talla, ubicacion: ubi.etiqueta, cantidad: tomar,
           historyId: r.historyId || '', dorsalesDescontados: r.dorsalesDescontados || [],
         });
         pendiente -= tomar;
@@ -189,6 +190,8 @@ export async function rebajarStockOrden(ordenId, io) {
     );
     // ⏳ Ya se rebajó el inventario real: las camisetas apartadas en el carrito se sueltan
     await liberarReservasOrden(orden, io).catch((e) => console.warn('⚠️ Liberando reservas:', e.message));
+    // 📦 Entra sola a /empaque (como WEB), con lo que sí se rebajó
+    await empaqueDeOrdenWeb(orden._id, io);
     if (faltantes.length) {
       console.warn(`⚠️ Orden web ${orden.orderNumber}: faltó stock →`, faltantes.join(' | '));
       io?.to(ADMIN_ROOM).emit('ordenWebAlerta', { orderNumber: orden.orderNumber, mensaje: `Faltó stock: ${faltantes.join(', ')}` });
@@ -500,6 +503,7 @@ export async function generarGuiaOrden(ordenId, { forzar = false, por = '' } = {
       { guia: { estado: 'lista', auto: true, error: '', datos, tipo, numero, fecha: new Date(), por: por || 'Automática', correoEnviado, correoError } }
     );
     console.log(`🚚 Orden web ${orden.orderNumber}: guía ${tipo} ${numero} lista${correoEnviado ? ' y enviada al cliente' : ''}`);
+    await guiaWebAEmpaque(orden._id, ioGlobal);
   } catch (err) {
     const msg = err.respuesta?.mensaje || err.message;
     console.error(`❌ Guía de ${orden.orderNumber}:`, msg);
@@ -539,9 +543,13 @@ export async function revisarPendientes(io) {
     if (!o.factura?.estado) await facturarYGuia(o._id);
     else if (!o.guia?.estado && !o.guia?.numero) await generarGuiaOrden(o._id).catch(() => {});
   }
+  // 📦 Pagadas sin empaque (se cayó a medias, o pagadas justo antes de esta versión)
+  await empaquesWebPendientes(io).catch((e) => console.warn('⚠️ Empaques web:', e.message));
 }
 
+let ioGlobal = null; // 📡 para avisar al copiar la guía al empaque (generarGuiaOrden no recibe io)
 export function programarRevisionOrdenesWeb(io) {
+  ioGlobal = io;
   const tick = () => revisarPendientes(io).catch((e) => console.warn('⚠️ Revisión órdenes web:', e.message));
   setTimeout(tick, 30 * 1000).unref?.();
   setInterval(tick, 5 * 60 * 1000).unref?.();

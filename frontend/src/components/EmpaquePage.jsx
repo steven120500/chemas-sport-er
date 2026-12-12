@@ -491,6 +491,12 @@ export default function EmpaquePage({ user, isSuperUser }) {
                     <div className="em-card-main">
                       <span className="em-num">#{e.numero}</span>
                       <h2 className="em-cliente">{e.cliente}</h2>
+                      {/* 🌐 Venta de la tienda online: el check también queda en /ventas-web */}
+                      {e.web?.ordenId && (
+                        <span className="em-web" title="Venta de la tienda online: lo que se aliste acá también sale alistado en Ventas web">
+                          🌐 WEB · {e.web.orderNumber}
+                        </span>
+                      )}
                       {e.entregaEl && (
                         <button type="button" className={`em-mayorista ${e.entregaEl <= hoy ? "is-hoy" : ""}`} title="Cambiar el día de entrega"
                           onClick={() => setEditDia({ empaque: e, fecha: e.entregaEl })}>

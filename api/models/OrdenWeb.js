@@ -45,6 +45,7 @@ const ordenWebSchema = new mongoose.Schema(
     envio: { type: Number, required: true },
     total: { type: Number, required: true },
     notas: String,
+    empaqueId: String, // 📦 empaque de /empaque que se le armó al pagar (utils/empaqueWeb.js); 'creando' mientras se arma
     carritoId: String, // ⏳ carrito del navegador: sus reservas (utils/reservas.js) se liberan al pagar
     // 🧾 El cliente marcó "Quiero factura electrónica" en el checkout → tiquete ante Hacienda; si no → ticket interno
     facturaElectronica: { type: Boolean, default: true },
@@ -63,7 +64,7 @@ const ordenWebSchema = new mongoose.Schema(
     // 📦 Inventario rebajado al pagar (utils/ordenesWeb.js → rebajarStockOrden)
     stock: {
       estado: { type: String, enum: ['rebajando', 'listo', 'error', 'omitido'] }, // omitido = pago de prueba
-      movimientos: [{ _id: false, productId: mongoose.Schema.Types.ObjectId, talla: String, ubicacion: String, cantidad: Number, historyId: String, dorsalesDescontados: [mongoose.Schema.Types.Mixed] }],
+      movimientos: [{ _id: false, itemIndex: Number, productId: mongoose.Schema.Types.ObjectId, talla: String, ubicacion: String, cantidad: Number, historyId: String, dorsalesDescontados: [mongoose.Schema.Types.Mixed] }],
       faltantes: [String], // lo que no se pudo rebajar (se vendió en otro lado mientras pagaba)
       error: String,
       at: Date,

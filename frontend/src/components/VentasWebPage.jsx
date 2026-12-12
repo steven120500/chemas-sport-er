@@ -185,6 +185,8 @@ export default function VentasWebPage({ isSuperUser, puedeVer = isSuperUser }) {
       cargar();
     });
     socket.on("ordenWebAlerta", (o) => toastHOT.error(`⚠️ ${o.orderNumber}: ${o.mensaje}`, { duration: 12000 }));
+    // 📦 La alistaron en /empaque: el check aparece acá al toque
+    socket.on("ordenWebAlistado", (o) => setData((d) => ({ ...d, ordenes: (d.ordenes || []).map((x) => (x._id === o._id ? { ...x, items: o.items } : x)) })));
     return () => socket.disconnect();
   }, [puedeVer, cargar]);
 

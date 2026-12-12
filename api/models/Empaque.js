@@ -20,6 +20,7 @@ const itemSchema = new mongoose.Schema(
     imagen:     { type: String, default: '' },
     vendedor:   { type: String, default: '' },
     agregadoAt: { type: Date, default: Date.now },
+    webIndex:   { type: Number, default: undefined }, // 🌐 camiseta N de la orden web (OrdenWeb.items[N]); el check va a las dos
     nueva:      { type: Boolean, default: false }, // 🔴 entró cuando el empaque ya se estaba alistando / ya tenía guía
     alistado:   { type: quienCuando, default: undefined },
     anulada:    { type: quienCuando, default: undefined }, // la venta se anuló
@@ -42,6 +43,8 @@ const empaqueSchema = new mongoose.Schema(
     entregaEl:   { type: String, default: '' },
     // 🧑‍🔧 Empacador a cargo (uno de EMPAQUE_EMPACADORES, por defecto Ulises / Johan; '' = sin asignar)
     empacador:   { type: String, default: '' },
+    // 🌐 Venta de la tienda online (utils/empaqueWeb.js): el empaque se arma solo al pagar
+    web:         { type: { ordenId: { type: String, index: true }, orderNumber: String }, default: undefined, _id: false },
     items:       { type: [itemSchema], default: [] },
     guia: {
       type: {

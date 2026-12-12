@@ -23,6 +23,7 @@ import Reserva from '../models/Reserva.js';
 import { apartadas, emitirApartadas, MINUTOS_APARTADO, MINUTOS_POR_EXTRA, MINUTOS_MAX_APARTADO, MINUTOS_PAGO } from '../utils/reservas.js';
 import { ajustarStockPorUbicacion } from './tiendaRoutes.js';
 import History from '../models/History.js';
+import { alistadoOrdenAEmpaque, borrarEmpaqueDeOrden, guiaWebAEmpaque } from '../utils/empaqueWeb.js';
 import { enviarCorreo, correoGuia, correoConfigurado } from '../utils/correo.js';
 import { readFileSync } from 'fs';
 
@@ -694,6 +695,7 @@ router.post('/admin/ordenes/:id/alistar', requireVentasWeb, async (req, res) => 
     const campo = `items.${index}.alistado`;
     const cambio = listo ? { $set: { [campo]: { por: req.user?.name || '', at: new Date() } } } : { $unset: { [campo]: 1 } };
     const nueva = await OrdenWeb.findByIdAndUpdate(orden._id, cambio, { new: true }).lean();
+    await alistadoOrdenAEmpaque(orden._id, index, listo, req.user?.name || '', req.app.get('io')); // 📦 el mismo check en /empaque
     res.json(resumenOrden(nueva));
   } catch (error) {
     console.error('❌ Alistando orden web:', error.message);
@@ -802,6 +804,7 @@ router.delete('/admin/ordenes/:id', requireSuper, async (req, res) => {
     if (historyIds.length) await History.deleteMany({ _id: { $in: historyIds } }).catch(() => {});
 
     await OrdenWeb.deleteOne({ _id: orden._id });
+    await borrarEmpaqueDeOrden(orden._id, io); // 📦 su empaque también
     console.log(`🗑️ Orden web ${orden.orderNumber} borrada por ${req.user?.name || '?'} · stock devuelto: ${devoluciones.join(', ') || 'nada'}`);
     res.json({
       ok: true,
@@ -852,6 +855,7 @@ router.post('/admin/ordenes/:id/guia', requireVentasWeb, async (req, res) => {
 
     orden.guia = guia;
     await orden.save();
+    await guiaWebAEmpaque(orden._id, req.app.get('io')); // 📦 queda también en su empaque
     res.json(resumenOrden(orden.toObject()));
   } catch (error) {
     console.error('❌ Guardando guía de orden web:', error.message);

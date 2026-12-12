@@ -5288,3 +5288,6 @@ select.co-input:disabled { background-color: #f4f4f5; color: #a1a1aa; cursor: no
 }
 .em-page .em-alerta.is-repartir { border-color: #c7d2fe; background: #eef2ff; color: #0f2d5c; }
 .em-page .em-alerta.is-repartir svg { color: #0f2d5c; }
+
+/* 🌐 Empaque de una venta de la tienda online */
+.em-page .em-web { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 3px 10px; border-radius: 9999px; background: #0f2d5c; color: #fff; font-size: 10.5px; font-weight: 900; letter-spacing: .06em; }

@@ -9,6 +9,7 @@ import History from '../models/History.js';
 import EmpaqueConfig, { cierreAntes, empacadoresEmpaque, horaValida, leerConfigEmpaque, ymdCR } from '../models/EmpaqueConfig.js';
 import { ADMIN_ROOM } from '../utils/realtime.js';
 import { requireAuth, requireSuper } from '../middleware/auth.js';
+import { alistadoEmpaqueAOrden } from '../utils/empaqueWeb.js';
 import {
   siguienteEmpacador, aceptaVentas, agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
 } from '../utils/empaques.js';
@@ -248,6 +249,7 @@ router.post('/:id/alistar', async (req, res) => {
     const listo = req.body?.listo !== false;
     it.alistado = listo ? { por: req.user.name, at: new Date() } : undefined;
     await guardarYResponder(req, res, e);
+    if (e.web?.ordenId) await alistadoEmpaqueAOrden(e, it.webIndex, req.app.get('io')); // 🌐 el mismo check en /ventas-web
   } catch (err) {
     enviarError(res, err, 'Error al guardar el check');
   }
@@ -280,10 +282,12 @@ router.delete('/:id/items/:itemId', async (req, res) => {
     const mayoristaFuturo = e.entregaEl && e.entregaEl > hoy; // 🗓️ todavía no es su día: se puede cambiar
     if (cerrado && !mayoristaFuturo && new Date(it.agregadoAt) < corte) return res.status(409).json({ error: 'Ya pasó la hora de cierre: no se puede cambiar.' });
     const nombre = `${it.camiseta}${it.talla ? ` ${it.talla}` : ''}`;
+    const webIndex = it.webIndex;
     it.deleteOne();
     e.cambioAt = new Date();
     evento(e, `Sacó ${nombre} del empaque (la venta sigue igual)`, req.user.name);
     await guardarYResponder(req, res, e);
+    if (e.web?.ordenId) await alistadoEmpaqueAOrden(e, webIndex, req.app.get('io'));
   } catch (err) {
     enviarError(res, err, 'Error al sacar la camiseta');
   }
