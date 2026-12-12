@@ -6,6 +6,7 @@
 //   - aviso en vivo (socket, solo sala admins) y limpieza de los entregados viejos
 import Empaque, { siguienteNumeroEmpaque } from '../models/Empaque.js';
 import Product from '../models/Product.js';
+import EmpaqueGuiaPdf from '../models/EmpaqueGuiaPdf.js';
 import { ADMIN_ROOM } from './realtime.js';
 import { empacadoresEmpaque, leerConfigEmpaque } from '../models/EmpaqueConfig.js';
 import { Contador } from '../models/Pedido.js';
@@ -234,6 +235,20 @@ export async function limpiarEmpaques() {
   const limite = new Date(Date.now() - RETENCION_DIAS * 86400000);
   const r = await Empaque.deleteMany({ estado: 'Entregado', 'entregado.at': { $lt: limite } });
   if (r.deletedCount) console.log(`📦 Empaques entregados borrados (más de ${RETENCION_DIAS} días): ${r.deletedCount}`);
+  await limpiarGuiasPdf();
+}
+
+/** 📄 Borra los PDF de guía externa que ya ningún empaque usa (empaque borrado, guía quitada o reemplazada) */
+export async function limpiarGuiasPdf() {
+  const pdfs = await EmpaqueGuiaPdf.find({ createdAt: { $lt: new Date(Date.now() - 3600000) } }, { _id: 1 }).lean();
+  if (!pdfs.length) return;
+  const ids = pdfs.map((p) => String(p._id));
+  const usados = new Set((await Empaque.find({ 'guia.pdf.id': { $in: ids } }, { 'guia.pdf.id': 1 }).lean()).map((e) => e.guia.pdf.id));
+  const sobran = ids.filter((id) => !usados.has(id));
+  if (sobran.length) {
+    await EmpaqueGuiaPdf.deleteMany({ _id: { $in: sobran } });
+    console.log(`📄 Guías PDF de empaque sin uso borradas: ${sobran.length}`);
+  }
 }
 
 export function programarLimpiezaEmpaques() {

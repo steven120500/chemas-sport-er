@@ -49,12 +49,13 @@ const empaqueSchema = new mongoose.Schema(
     items:       { type: [itemSchema], default: [] },
     guia: {
       type: {
-        tipo:   String, // Mensajero | Correos
+        tipo:   String, // Mensajero | Correos | PDF (guía externa subida en PDF)
         numero: String,
         datos:  mongoose.Schema.Types.Mixed, // para reimprimir el PDF
         at:     Date,
         por:    String,
         camisetas: Number, // cuántas camisetas tenía el empaque al hacerla (para avisar si cambió)
+        pdf:    { type: { id: String, nombre: String }, default: undefined, _id: false }, // 📄 guía externa (models/EmpaqueGuiaPdf.js)
       },
       default: undefined,
     },

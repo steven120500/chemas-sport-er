@@ -43,11 +43,11 @@ export function empaquePayload(v, cliente) {
   return v.empaqueId ? { empaqueId: v.empaqueId, nuevo } : { nuevo };
 }
 
-/** 👀 ¿Ve la página /empaque? Súper usuario o Ulises, Johan, Jairo y Dylan (copia de EMPAQUE_USUARIOS del backend).
- *  Mandar a empaque desde la venta sigue para todos. */
+/** ✏️ ¿Puede cambiar cosas en /empaque? (todos la ven) Súper usuario o Ulises, Johan, Jairo y Dylan
+ *  (copia de EMPAQUE_USUARIOS del backend; el backend igual lo revisa y la config trae puedeEditarEmpaque). */
 export const EMPAQUE_USUARIOS = ["ulises", "johan", "jairo", "dylan"];
 const sinTildes = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-export function puedeVerEmpaque(user) {
+export function puedeEditarEmpaque(user) {
   if (!user) return false;
   if (user.isSuperUser) return true;
   return EMPAQUE_USUARIOS.includes(sinTildes(user.username || user.name));

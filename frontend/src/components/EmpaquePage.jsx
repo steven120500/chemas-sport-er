@@ -10,7 +10,7 @@
 // 🏬 Burbujas Bodega 1 / Bodega 2 / Tienda: lo que hay que traer de cada lugar (sin alistar) en la tanda del día que se ve.
 //    Cada camiseta trae un check "ya se trajo" (`item.traida`, solo se ve en las burbujas); el número cuenta las que faltan traer.
 // ⚠️ Estilos en index.css (sección "EMPAQUE", clases em-*). Datos: /api/empaques (routes/empaquesRoutes.js).
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Navigate, useNavigate } from "react-router-dom";
 import { io } from "socket.io-client";
@@ -18,12 +18,12 @@ import { toast as toastHOT } from "react-hot-toast";
 import {
   FaBoxOpen, FaSearch, FaSyncAlt, FaCheck, FaRegCopy,
   FaExclamationTriangle, FaPen, FaTrashAlt, FaTimes, FaChevronLeft, FaChevronRight, FaClock, FaLock, FaWarehouse, FaCalendarAlt,
-  FaUserCheck, FaTruck, FaStore, FaPrint, FaEnvelope,
+  FaUserCheck, FaTruck, FaStore, FaPrint, FaEnvelope, FaFilePdf, FaEye,
 } from "react-icons/fa";
 import { API_BASE, getToken } from "../authFetch";
 import { cldThumb } from "../cart/useCart";
 import ModalShell from "./ModalShell";
-import { diaBonito } from "../utils/empaque";
+import { diaBonito, puedeEditarEmpaque } from "../utils/empaque";
 import { generarPdfMensajero, generarPdfOficialCorreos } from "../utils/guiasPdf";
 
 const ESTADO = {
@@ -101,9 +101,39 @@ async function imprimirGuia(e) {
   }
 }
 
+/** 📄 Abre la guía externa en PDF (se baja con la sesión y se abre en otra pestaña; si el navegador la bloquea, se descarga) */
+async function abrirGuiaPdf(e) {
+  const w = window.open("", "_blank"); // se abre ya (en iPhone, abrirla después del fetch la bloquea)
+  try {
+    const res = await fetch(`${API_BASE}/api/empaques/${e._id}/guia-pdf`);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "No se pudo abrir el PDF.");
+    const url = URL.createObjectURL(await res.blob());
+    if (w) w.location.href = url;
+    else {
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = e.guia?.pdf?.nombre || `guia-${e.numero}.pdf`;
+      a.click();
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (err) {
+    w?.close();
+    toastHOT.error(err?.message || "No se pudo abrir el PDF.");
+  }
+}
+
+const PDF_MAX = 8 * 1024 * 1024;
+const leerComoDataUrl = (file) => new Promise((ok, mal) => {
+  const r = new FileReader();
+  r.onload = () => ok(String(r.result || ""));
+  r.onerror = () => mal(new Error("No se pudo leer el archivo."));
+  r.readAsDataURL(file);
+});
+
 const diaSemana = (ymd) => new Date(`${ymd}T12:00:00Z`).getUTCDay();
 const sinTildes = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const ENTREGA_TXT = { tienda: "Recoge en tienda", mensajero: "Mensajero", correos: "Correos" };
+const SOLO_VER = "Solo Ulises, Johan, Jairo, Dylan o el súper usuario pueden cambiar cosas en Empaque.";
 const horaBonita = (hora) => {
   const [h, m] = (hora || HORA_DEFAULT).split(":").map(Number);
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
@@ -145,6 +175,8 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const [via, setVia] = useState("todas"); // 🚚 filtro de entrega: "todas" | "mensajero" | "correos" | "tienda" | "sin"
   const [quien, setQuien] = useState("todos"); // 🧑‍🔧 filtro de empacador: "todos" | nombre | "sin" (empaques viejos sin asignar)
   const [ahora, setAhora] = useState(() => new Date());
+  const inputPdf = useRef(null); // 📄 input escondido para subir la guía en PDF
+  const pdfPara = useRef(null); // empaque al que se le está subiendo
 
   const cargar = useCallback(async () => {
     try {
@@ -185,7 +217,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
       setLista((prev) => prev.filter((x) => x._id !== _id));
       setEntregados((prev) => prev.filter((x) => x._id !== _id));
     });
-    socket.on("empaqueConfig", (cfg) => cfg && setConfig((prev) => ({ ...cfg, puedeEditar: prev?.puedeEditar }))); // ⏰ cambiaron la hora en otro dispositivo
+    socket.on("empaqueConfig", (cfg) => cfg && setConfig((prev) => ({ ...cfg, puedeEditar: prev?.puedeEditar, puedeEditarEmpaque: prev?.puedeEditarEmpaque }))); // ⏰ cambiaron la hora en otro dispositivo
     socket.on("connect", () => cargar()); // al reconectar, por si se perdió algo
     return () => socket.disconnect();
   }, [user, cargar]);
@@ -208,8 +240,32 @@ export default function EmpaquePage({ user, isSuperUser }) {
     }
   };
 
+  // 📄 Guía externa en PDF (alguien más la hizo): solo a empaques sin guía
+  const pedirPdf = (e) => {
+    pdfPara.current = e;
+    inputPdf.current?.click();
+  };
+  const subirPdf = async (ev) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = "";
+    const e = pdfPara.current;
+    if (!file || !e) return;
+    if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) return toastHOT.error("Tiene que ser un archivo PDF.");
+    if (file.size > PDF_MAX) return toastHOT.error("El PDF pesa más de 8 MB.");
+    const t = toastHOT.loading(`Subiendo la guía de #${e.numero}…`);
+    try {
+      const dataUrl = await leerComoDataUrl(file);
+      const pdf = `data:application/pdf;base64,${dataUrl.split(",")[1] || ""}`; // algunos celulares no ponen el tipo
+      reemplazar(await api(`/${e._id}/guia-pdf`, { method: "POST", body: { pdf, nombre: file.name } }));
+      toastHOT.success(`Guía PDF puesta en #${e.numero}`, { id: t });
+    } catch (err) {
+      toastHOT.error(err.message, { id: t });
+    }
+  };
+
   // ✅ Check al instante (se devuelve si falla)
   const alistar = async (visto, it) => {
+    if (!puedeEditar) return toastHOT.error(SOLO_VER);
     const e = lista.find((x) => x._id === visto._id) || visto; // el completo (la tarjeta trae solo lo que se ve)
     const listo = !it.alistado?.at;
     reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, alistado: listo ? { por: user?.username, at: new Date().toISOString() } : undefined } : x)) });
@@ -223,6 +279,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
 
   // 🏬 Check "ya se trajo" de las burbujas (al instante, se devuelve si falla)
   const traer = async (it) => {
+    if (!puedeEditar) return toastHOT.error(SOLO_VER);
     const e = lista.find((x) => x._id === it.empaque._id) || it.empaque;
     const lista_ = !it.traida?.at;
     reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, traida: lista_ ? { por: user?.username, at: new Date().toISOString() } : undefined } : x)) });
@@ -244,6 +301,8 @@ export default function EmpaquePage({ user, isSuperUser }) {
   }, [ahora, config?.hoy]);
   const horaHoy = config?.hoy === ymdCR(ahora) ? config.horaCierre : config?.horaNormal || HORA_DEFAULT;
   const puedeHora = Boolean(isSuperUser || config?.puedeEditar); // 🔑 lo decide el backend (EMPAQUE_HORA_USUARIOS)
+  // ✏️ Todos ven /empaque; cambiar cosas solo súper + EMPAQUE_USUARIOS (Ulises, Johan, Jairo, Dylan). Lo decide el backend.
+  const puedeEditar = Boolean(isSuperUser || (config ? config.puedeEditarEmpaque : puedeEditarEmpaque(user)));
   const hoy = ymdCR(ahora);
   const diaVer = dia && dia !== hoy ? dia : hoy;
   const esHoy = diaVer === hoy;
@@ -350,6 +409,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
 
   // 🧑‍🔧 Pasar la tarjeta a otro empacador (se reparten solas por turnos; esto es para cambiarla a mano)
   const asignar = async (visto, nombre) => {
+    if (!puedeEditar) return;
     const e = lista.find((x) => x._id === visto._id) || visto;
     if (sinTildes(e.empacador) === sinTildes(nombre)) return;
     const empacador = nombre;
@@ -407,6 +467,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
     <div className="adm-page em-page">
       <div className="em-wrap">
         <button type="button" className="em-back" onClick={() => navigate("/")}><FaChevronLeft /> Volver</button>
+        <input ref={inputPdf} type="file" accept="application/pdf,.pdf" hidden onChange={subirPdf} />
         <header className="em-head">
           <div>
             <span className="em-eyebrow"><FaBoxOpen /> Alistado de pedidos</span>
@@ -469,7 +530,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
         </div>
 
         {/* 🧑‍🔧 Empaques de antes del reparto por turnos: se reparten de una vez */}
-        {conteoQuien.sin > 0 && (
+        {conteoQuien.sin > 0 && puedeEditar && (
           <button type="button" className="em-alerta is-repartir" onClick={async () => {
             try {
               const r = await api("/repartir", { method: "POST" });
@@ -479,6 +540,13 @@ export default function EmpaquePage({ user, isSuperUser }) {
           }}>
             <FaUserCheck /> {conteoQuien.sin === 1 ? "Hay 1 empaque sin empacador" : `Hay ${conteoQuien.sin} empaques sin empacador`}. Tocá aquí para repartirlos entre {empacadores.join(" y ")}.
           </button>
+        )}
+
+        {!puedeEditar && (
+          <div className="em-cerrado is-futuro">
+            <FaEye />
+            <span><b>Solo para ver.</b> Los checks y el empacador los cambian Ulises, Johan, Jairo, Dylan o el súper usuario. La guía en PDF sí la podés subir.</span>
+          </div>
         )}
 
         {/* 📅 Fin de semana: hoy no cierra, se empaca lo que haya y la tanda sigue hasta el próximo cierre */}
@@ -564,15 +632,30 @@ export default function EmpaquePage({ user, isSuperUser }) {
                         </span>
                       )}
                       {e.entregaEl && (
-                        <button type="button" className={`em-mayorista ${e.entregaEl <= hoy ? "is-hoy" : ""}`} title="Cambiar el día de entrega"
+                        <button type="button" className={`em-mayorista ${e.entregaEl <= hoy ? "is-hoy" : ""}`} title="Cambiar el día de entrega" disabled={!puedeEditar}
                           onClick={() => setEditDia({ empaque: e, fecha: e.entregaEl })}>
                           <FaCalendarAlt /> Mayorista · {e.entregaEl === hoy ? "se entrega hoy" : e.entregaEl < hoy ? `era el ${diaBonito(e.entregaEl)}` : `entrega ${diaBonito(e.entregaEl)}`}
                         </button>
                       )}
-                      {/* 🚚 Guía / entrega (solo para ver; la guía se hace en la venta o se pega desde /guias) */}
+                      {/* 🚚 Guía / entrega (la guía se hace en /guias y se pega con 📦, o se sube el PDF que hizo otra persona) */}
                       {e.guia?.numero ? (
                         <span className="em-guia-fila">
                           <span className="em-entrega is-guia"><FaTruck /> {e.guia.tipo} · {e.guia.numero}</span>
+                          {e.guia.pdf?.id && (
+                            <button type="button" className="em-guia-pdf" title={`Abrir la guía en PDF (${e.guia.pdf.nombre || "guia.pdf"})`} onClick={() => abrirGuiaPdf(e)}>
+                              <FaFilePdf /> PDF
+                            </button>
+                          )}
+                          {e.guia.pdf?.id && abierto && (
+                            sacando === `pdf-${e._id}` ? (
+                              <span className="em-confirm">
+                                <button type="button" className="em-mini is-red" onClick={() => { setSacando(""); accion(() => api(`/${e._id}/guia`, { method: "DELETE" }), "Guía PDF quitada"); }}>Quitar</button>
+                                <button type="button" className="em-mini" onClick={() => setSacando("")}>No</button>
+                              </span>
+                            ) : (
+                              <button type="button" className="em-x" title="Quitar la guía PDF (si se subió la que no era)" onClick={() => setSacando(`pdf-${e._id}`)}><FaTimes /></button>
+                            )
+                          )}
                           {e.guia.datos && (
                             <button type="button" className="em-guia-pdf" title="Descargar el PDF de la guía para imprimirlo" onClick={() => imprimirGuia(e)}>
                               <FaPrint /> PDF
@@ -584,6 +667,12 @@ export default function EmpaquePage({ user, isSuperUser }) {
                       ) : e.entrega ? (
                         <span className="em-entrega is-falta"><FaTruck /> {ENTREGA_TXT[e.entrega]} · falta la guía</span>
                       ) : null}
+                      {/* 📄 Sin guía: subir el PDF que hizo otra persona */}
+                      {!e.guia?.numero && e.entrega !== "tienda" && abierto && (
+                        <button type="button" className="em-guia-pdf" title="Subir la guía en PDF que hizo otra persona" onClick={() => pedirPdf(e)}>
+                          <FaFilePdf /> Subir guía PDF
+                        </button>
+                      )}
                     </div>
                     <span className={`em-pill ${est.c}`}>
                       {est.t}{r.estado !== "entregado" && r.total ? ` ${r.alistadas}/${r.total}` : ""}
@@ -597,7 +686,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                       {empacadores.map((n) => {
                         const on = sinTildes(e.empacador) === sinTildes(n);
                         return (
-                          <button key={n} type="button" aria-pressed={on} className={`em-asignar-btn ${on ? "is-on" : ""}`} onClick={() => asignar(e, n)}>
+                          <button key={n} type="button" aria-pressed={on} className={`em-asignar-btn ${on ? "is-on" : ""}`} disabled={!puedeEditar} onClick={() => asignar(e, n)}>
                             {on && <FaCheck />} {n}
                           </button>
                         );
@@ -619,7 +708,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                           {anulada ? (
                             <span className="em-tick is-x" title="Venta anulada"><FaTimes /></span>
                           ) : (
-                            <button type="button" className={`em-tick ${it.alistado?.at ? "is-on" : ""}`} disabled={!abierto}
+                            <button type="button" className={`em-tick ${it.alistado?.at ? "is-on" : ""}`} disabled={!abierto || !puedeEditar}
                               aria-pressed={Boolean(it.alistado?.at)} title={it.alistado?.at ? "Quitar check" : "Ya la alisté"} onClick={() => alistar(e, it)}>
                               <FaCheck />
                             </button>
@@ -640,10 +729,10 @@ export default function EmpaquePage({ user, isSuperUser }) {
                             {anulada && !quitar && <em className="em-tag is-gris">Venta anulada{it.quitada?.at ? " · ya se sacó" : ""}</em>}
                             {it.alistado?.at && !anulada && <small className="em-ok">✓ {it.alistado.por || "Alistada"} · {fechaHora(it.alistado.at)}</small>}
                           </span>
-                          {quitar && abierto && (
+                          {quitar && abierto && puedeEditar && (
                             <button type="button" className="em-mini is-red" onClick={() => accion(() => api(`/${e._id}/quitada`, { method: "POST", body: { itemId: it._id } }), "Listo, ya no está en el paquete")}>Ya la saqué</button>
                           )}
-                          {!anulada && abierto && (!diaCerrado || (e.entregaEl && e.entregaEl > hoy)) && (
+                          {!anulada && abierto && puedeEditar && (!diaCerrado || (e.entregaEl && e.entregaEl > hoy)) && (
                             sacando === it._id ? (
                               <span className="em-confirm">
                                 <button type="button" className="em-mini is-red" onClick={() => { setSacando(""); accion(() => api(`/${e._id}/items/${it._id}`, { method: "DELETE" }), "Camiseta sacada del empaque (la venta sigue igual)"); }}>Sacar</button>
@@ -661,9 +750,9 @@ export default function EmpaquePage({ user, isSuperUser }) {
                   {e.nota && <p className="em-nota"><b>Observación:</b> {e.nota}</p>}
 
                   {/* 👈 Sin Datos, Copiar ni Historial. "Entregado" solo en los mayoristas (los normales se van solos al día siguiente); borrar: súper usuario */}
-                  {(isSuperUser || e.entregaEl) && (
+                  {(isSuperUser || (e.entregaEl && puedeEditar)) && (
                     <div className="em-actions">
-                      {e.entregaEl && abierto && (
+                      {e.entregaEl && abierto && puedeEditar && (
                         <button type="button" className="em-btn is-entregar"
                           onClick={() => accion(() => api(`/${e._id}/entregar`, { method: "POST", body: { entregado: true } }), `#${e.numero} entregado`)}>
                           <FaCheck /> Entregado
@@ -770,7 +859,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                   <small className="em-b2-cliente">#{it.empaque.numero} · {it.empaque.cliente}{it.empaque.empacador ? ` · ${it.empaque.empacador}` : ""}</small>
                   {it.traida?.at && <small className="em-b2-traida">✓ Ya se trajo{it.traida.por ? ` · ${it.traida.por}` : ""}</small>}
                 </span>
-                <button type="button" className={`em-b2-check ${it.traida?.at ? "is-on" : ""}`} onClick={() => traer(it)}
+                <button type="button" className={`em-b2-check ${it.traida?.at ? "is-on" : ""}`} onClick={() => traer(it)} disabled={!puedeEditar}
                   title={it.traida?.at ? "Quitar \"ya se trajo\"" : "Ya se trajo"} aria-pressed={!!it.traida?.at}>
                   <FaCheck />
                 </button>

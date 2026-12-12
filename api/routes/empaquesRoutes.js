@@ -6,6 +6,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import Empaque, { normCliente } from '../models/Empaque.js';
 import History from '../models/History.js';
+import EmpaqueGuiaPdf from '../models/EmpaqueGuiaPdf.js';
 import EmpaqueConfig, { cierreAntes, empacadoresEmpaque, horaValida, leerConfigEmpaque, ymdCR } from '../models/EmpaqueConfig.js';
 import { ADMIN_ROOM } from '../utils/realtime.js';
 import { requireAuth, requireSuper } from '../middleware/auth.js';
@@ -54,21 +55,22 @@ function puedeCambiarHora(user) {
   return lista.includes(sinTildes(user.name));
 }
 
-// 👀 La página /empaque (lista y lo que se hace en ella) solo la usan el súper usuario y los de EMPAQUE_USUARIOS
-// (por defecto Ulises, Johan, Jairo y Dylan). Mandar a empaque desde la venta, las sugerencias y la guía siguen para todos.
-export function puedeVerEmpaque(user) {
+// ✏️ /empaque lo VEN todos los logueados, pero solo EDITAN (checks, traída, empacador, sacar, entregado, mayorista,
+// guía PDF) el súper usuario y los de EMPAQUE_USUARIOS (por defecto Ulises, Johan, Jairo y Dylan).
+// Mandar a empaque desde la venta, las sugerencias y pegar la guía desde /guias siguen para todos.
+export function puedeEditarEmpaque(user) {
   if (!user?.id) return false;
   if (user.isSuperUser) return true;
   const lista = (process.env.EMPAQUE_USUARIOS || 'ulises,johan,jairo,dylan').split(',').map(sinTildes).filter(Boolean);
   return lista.includes(sinTildes(user.name));
 }
-const requireEmpaque = (req, res, next) => (puedeVerEmpaque(req.user)
+const requireEmpaque = (req, res, next) => (puedeEditarEmpaque(req.user)
   ? next()
-  : res.status(403).json({ error: 'No tenés acceso a Empaque.' }));
+  : res.status(403).json({ error: 'Solo Ulises, Johan, Jairo, Dylan o el súper usuario pueden cambiar cosas en Empaque.' }));
 
 router.get('/config', async (req, res) => {
   try {
-    res.json({ ...(await leerConfigEmpaque()), puedeEditar: puedeCambiarHora(req.user) });
+    res.json({ ...(await leerConfigEmpaque()), puedeEditar: puedeCambiarHora(req.user), puedeEditarEmpaque: puedeEditarEmpaque(req.user) });
   } catch (err) {
     enviarError(res, err, 'Error al leer la hora de cierre');
   }
@@ -98,7 +100,7 @@ router.put('/config', async (req, res) => {
     await doc.save();
     const config = await leerConfigEmpaque();
     req.app.get('io')?.to(ADMIN_ROOM).emit('empaqueConfig', config);
-    res.json({ ...config, puedeEditar: true });
+    res.json({ ...config, puedeEditar: true, puedeEditarEmpaque: puedeEditarEmpaque(req.user) });
   } catch (err) {
     enviarError(res, err, 'Error al guardar la hora de cierre');
   }
@@ -106,7 +108,7 @@ router.put('/config', async (req, res) => {
 
 /* ================= LISTA =================
    vista=abiertos (todos) | entregados (últimos 150). q = cliente, número, camiseta, guía o vendedor. */
-router.get('/', requireEmpaque, async (req, res) => {
+router.get('/', async (req, res) => {
   try {
     const vista = req.query.vista === 'entregados' ? 'Entregado' : 'Abierto';
     const filtro = { estado: vista };
@@ -357,15 +359,64 @@ router.post('/:id/guia/revisada', requireEmpaque, async (req, res) => {
   }
 });
 
-router.delete('/:id/guia', requireEmpaque, async (req, res) => {
+router.delete('/:id/guia', async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;
+    // 📄 La guía PDF la sube y la quita cualquiera; las demás guías solo los editores de empaque
+    if (!e.guia?.pdf?.id && !puedeEditarEmpaque(req.user)) return res.status(403).json({ error: 'Solo Ulises, Johan, Jairo, Dylan o el súper usuario pueden quitar esa guía.' });
     if (e.guia?.numero) evento(e, `Quitó la guía ${e.guia.numero} del empaque`, req.user.name);
+    const pdfId = e.guia?.pdf?.id;
     e.guia = undefined;
+    if (pdfId) await EmpaqueGuiaPdf.deleteOne({ _id: pdfId }).catch(() => {});
     await guardarYResponder(req, res, e);
   } catch (err) {
     enviarError(res, err, 'Error al quitar la guía');
+  }
+});
+
+/* ================= 📄 GUÍA EXTERNA EN PDF =================
+   A veces otra persona hace la guía y nos pasa el PDF para mandarlo al cliente.
+   POST { pdf: 'data:application/pdf;base64,…', nombre, numero? } — solo a empaques SIN guía (cualquier usuario con sesión).
+   GET devuelve el PDF (todos los logueados, para abrirlo/imprimirlo). Quitar: DELETE /:id/guia. */
+const PDF_MAX_BYTES = 8 * 1024 * 1024;
+router.post('/:id/guia-pdf', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    if (e.guia?.numero) return res.status(409).json({ error: `Este empaque ya tiene la guía ${e.guia.numero}.` });
+    const m = /^data:application\/pdf;base64,([A-Za-z0-9+/=\s]+)$/.exec(String(req.body?.pdf || ''));
+    if (!m) return res.status(400).json({ error: 'Tiene que ser un archivo PDF.' });
+    const data = Buffer.from(m[1], 'base64');
+    if (data.length > PDF_MAX_BYTES) return res.status(413).json({ error: 'El PDF pesa más de 8 MB.' });
+    if (data.subarray(0, 5).toString('latin1') !== '%PDF-') return res.status(400).json({ error: 'Ese archivo no es un PDF válido.' });
+    const nombre = String(req.body?.nombre || 'guia.pdf').replace(/[^\w.\- ()áéíóúñÁÉÍÓÚÑ]/g, '').slice(0, 120) || 'guia.pdf';
+    const numero = String(req.body?.numero || '').trim().slice(0, 60) || 'PDF externo';
+    const doc = await EmpaqueGuiaPdf.create({ empaqueId: String(e._id), nombre, data, por: req.user.name });
+    const camisetas = e.items.filter((i) => !i.anulada?.at).length;
+    // 🚚 El tipo sigue la entrega que ya tenía (así el filtro Mensajero/Correos lo sigue contando)
+    const tipo = e.entrega === 'correos' ? 'Correos' : e.entrega === 'mensajero' ? 'Mensajero' : 'PDF';
+    e.guia = { tipo, numero, at: new Date(), por: req.user.name, camisetas, pdf: { id: String(doc._id), nombre } };
+    e.items.forEach((i) => { i.nueva = false; });
+    evento(e, `Subió la guía en PDF (${nombre})`, req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al subir la guía en PDF');
+  }
+});
+
+router.get('/:id/guia-pdf', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const id = e.guia?.pdf?.id;
+    const doc = id && mongoose.isValidObjectId(id) ? await EmpaqueGuiaPdf.findById(id) : null;
+    if (!doc) return res.status(404).json({ error: 'Este empaque no tiene guía en PDF.' });
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', `inline; filename="${encodeURIComponent(doc.nombre || 'guia.pdf')}"`);
+    res.send(doc.data);
+  } catch (err) {
+    enviarError(res, err, 'Error al abrir la guía en PDF');
   }
 });
 
@@ -390,7 +441,7 @@ router.post('/:id/entregar', requireEmpaque, async (req, res) => {
 });
 
 /* ================= HISTORIAL DE LA TARJETA ================= */
-router.get('/:id/eventos', requireEmpaque, async (req, res) => {
+router.get('/:id/eventos', async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;
@@ -406,6 +457,7 @@ router.delete('/:id', requireSuper, async (req, res) => {
     const e = await cargar(req, res);
     if (!e) return;
     await e.deleteOne();
+    if (e.guia?.pdf?.id) await EmpaqueGuiaPdf.deleteOne({ _id: e.guia.pdf.id }).catch(() => {});
     emitirEmpaqueEliminado(req.app.get('io'), e._id);
     res.json({ ok: true });
   } catch (err) {
