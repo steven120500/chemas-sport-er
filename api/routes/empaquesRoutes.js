@@ -375,6 +375,25 @@ router.delete('/:id/guia', async (req, res) => {
   }
 });
 
+// 🖨️ Ya se imprimió la guía (se toca "PDF" en la tarjeta): cualquier usuario con sesión. { impresa: false } lo desmarca.
+router.post('/:id/guia/impresa', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    if (!e.guia?.numero) return res.status(409).json({ error: 'Este empaque no tiene guía.' });
+    if (req.body?.impresa === false) {
+      e.set('guia.impresa', undefined);
+      evento(e, `Desmarcó la guía ${e.guia.numero} como impresa`, req.user.name);
+    } else {
+      e.set('guia.impresa', { por: req.user.name, at: new Date() });
+      evento(e, `Imprimió la guía ${e.guia.numero}`, req.user.name);
+    }
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al marcar la guía como impresa');
+  }
+});
+
 /* ================= 📄 GUÍA EXTERNA EN PDF =================
    A veces otra persona hace la guía y nos pasa el PDF para mandarlo al cliente.
    POST { pdf: 'data:application/pdf;base64,…', nombre, numero? } — solo a empaques SIN guía (cualquier usuario con sesión).

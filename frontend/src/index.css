@@ -5305,6 +5305,8 @@ button.em-b2-check.is-on { background: #16a34a; border-color: #16a34a; color: #f
 .em-page .em-guia-fila { align-self: flex-start; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .em-page .em-guia-pdf { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 4px 10px; border-radius: 9999px; border: 1px solid #0f2d5c; background: #fff; color: #0f2d5c; font-size: 11px; font-weight: 900; letter-spacing: .04em; }
 .em-page .em-guia-pdf:hover { transform: none; background: #0f2d5c; color: #fff; border-color: #0f2d5c; }
+.em-page .em-impresa { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 4px 10px; border-radius: 9999px; border: 1px solid #15803d; background: #dcfce7; color: #166534; font-size: 11px; font-weight: 900; letter-spacing: .02em; }
+.em-page .em-impresa:hover { transform: none; background: #bbf7d0; border-color: #15803d; color: #166534; }
 /* 🚚 Filtro por entrega (segunda fila, se combina con el empacador) */
 .em-page .em-quien.is-via { margin-top: 8px; }
 .em-page .em-quien.is-via .em-quien-btn.is-on { background: #0f2d5c; border-color: #0f2d5c; }

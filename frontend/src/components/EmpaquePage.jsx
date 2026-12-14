@@ -96,8 +96,10 @@ async function imprimirGuia(e) {
       const { doc, fileName } = await generarPdfMensajero(e.guia.datos);
       doc.save(fileName);
     }
+    return true;
   } catch (err) {
     toastHOT.error(err?.message || "No se pudo armar el PDF de la guía.");
+    return false;
   }
 }
 
@@ -116,11 +118,22 @@ async function abrirGuiaPdf(e) {
       a.click();
     }
     setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return true;
   } catch (err) {
     w?.close();
     toastHOT.error(err?.message || "No se pudo abrir el PDF.");
+    return false;
   }
 }
+
+/** 🖨️ "Impresa · Ulises 14-dic 9:30 a. m." */
+const impresaTxt = (imp) => {
+  if (!imp?.at) return "";
+  const d = new Date(imp.at);
+  const fecha = d.toLocaleDateString("es-CR", { day: "numeric", month: "short", timeZone: "America/Costa_Rica" });
+  const hora = d.toLocaleTimeString("es-CR", { hour: "numeric", minute: "2-digit", timeZone: "America/Costa_Rica" });
+  return `${imp.por || "alguien"} · ${fecha}, ${hora}`;
+};
 
 const PDF_MAX = 8 * 1024 * 1024;
 const leerComoDataUrl = (file) => new Promise((ok, mal) => {
@@ -227,6 +240,10 @@ export default function EmpaquePage({ user, isSuperUser }) {
     setLista((prev) => (e.estado === "Abierto" ? prev.map((x) => (x._id === e._id ? e : x)).concat(prev.some((x) => x._id === e._id) ? [] : [e]) : prev.filter((x) => x._id !== e._id)));
     setEntregados((prev) => (e.estado === "Entregado" ? [e, ...prev.filter((x) => x._id !== e._id)] : prev.filter((x) => x._id !== e._id)));
   };
+
+  // 🖨️ Al abrir/descargar el PDF de la guía queda marcada como impresa (para saber cuáles faltan)
+  const marcarImpresa = (e, impresa = true) =>
+    accion(() => api(`/${e._id}/guia/impresa`, { method: "POST", body: { impresa } }), impresa ? "" : "Guía desmarcada");
 
   const accion = async (fn, ok) => {
     try {
@@ -651,7 +668,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                         <span className="em-guia-fila">
                           <span className="em-entrega is-guia"><FaTruck /> {e.guia.tipo} · {e.guia.numero}</span>
                           {e.guia.pdf?.id && (
-                            <button type="button" className="em-guia-pdf" title={`Abrir la guía en PDF (${e.guia.pdf.nombre || "guia.pdf"})`} onClick={() => abrirGuiaPdf(e)}>
+                            <button type="button" className="em-guia-pdf" title={`Abrir la guía en PDF (${e.guia.pdf.nombre || "guia.pdf"})`} onClick={async () => { if (await abrirGuiaPdf(e)) marcarImpresa(e); }}>
                               <FaFilePdf /> PDF
                             </button>
                           )}
@@ -666,9 +683,22 @@ export default function EmpaquePage({ user, isSuperUser }) {
                             )
                           )}
                           {e.guia.datos && (
-                            <button type="button" className="em-guia-pdf" title="Descargar el PDF de la guía para imprimirlo" onClick={() => imprimirGuia(e)}>
+                            <button type="button" className="em-guia-pdf" title="Descargar el PDF de la guía para imprimirlo" onClick={async () => { if (await imprimirGuia(e)) marcarImpresa(e); }}>
                               <FaPrint /> PDF
                             </button>
+                          )}
+                          {/* 🖨️ Ya se imprimió: quién y cuándo (tocarla para desmarcar) */}
+                          {e.guia.impresa?.at && (
+                            sacando === `imp-${e._id}` ? (
+                              <span className="em-confirm">
+                                <button type="button" className="em-mini is-red" onClick={() => { setSacando(""); marcarImpresa(e, false); }}>Desmarcar</button>
+                                <button type="button" className="em-mini" onClick={() => setSacando("")}>No</button>
+                              </span>
+                            ) : (
+                              <button type="button" className="em-impresa" title={`Impresa por ${impresaTxt(e.guia.impresa)} (tocá para desmarcar)`} onClick={() => setSacando(`imp-${e._id}`)}>
+                                <FaCheck /> Impresa · {impresaTxt(e.guia.impresa)}
+                              </button>
+                            )
                           )}
                         </span>
                       ) :  e.entrega === "tienda" ? (
