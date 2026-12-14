@@ -5,7 +5,8 @@
 //   - El check "ya la alisté" va en las dos direcciones: /empaque ↔ panel /ventas-web (OrdenWeb.items[].alistado).
 //     Una camiseta de la orden con cantidad 2 son 2 filas en el empaque: la orden queda alistada cuando estén las 2.
 //   - La guía automática (o la que se pega en el panel) se copia al empaque. Borrar la orden borra su empaque.
-//   - Un empaque web no recibe ventas de WhatsApp (aceptaVentas → false).
+//   - Un empaque web también recibe ventas de WhatsApp del mismo cliente (cambios), con la hora de cierre normal;
+//     esas filas no traen webIndex, así que no tocan el alistado de la orden.
 import Empaque, { siguienteNumeroEmpaque } from '../models/Empaque.js';
 import OrdenWeb from '../models/OrdenWeb.js';
 import Product from '../models/Product.js';
@@ -154,8 +155,20 @@ export async function alistadoOrdenAEmpaque(ordenId, index, listo, por, io) {
 /** 🗑️ Se borró la orden web: su empaque también */
 export async function borrarEmpaqueDeOrden(ordenId, io) {
   try {
-    const e = await Empaque.findOneAndDelete({ 'web.ordenId': String(ordenId) });
-    if (e) emitirEmpaqueEliminado(io, e._id);
+    const e = await Empaque.findOne({ 'web.ordenId': String(ordenId) });
+    if (!e) return;
+    // 🧾 Si le metieron ventas de WhatsApp (cambios), el empaque queda con esas y deja de ser web
+    const otras = e.items.filter((i) => !Number.isInteger(i.webIndex));
+    if (otras.length) {
+      e.items = otras;
+      e.web = undefined;
+      e.eventos.push({ texto: 'Se borró la orden web: quedan las otras ventas', por: VENDEDOR_WEB, at: new Date() });
+      await e.save();
+      emitirEmpaque(io, e);
+      return;
+    }
+    await Empaque.deleteOne({ _id: e._id });
+    emitirEmpaqueEliminado(io, e._id);
   } catch (err) {
     console.warn('📦 Borrando empaque de orden web:', err.message);
   }

@@ -122,7 +122,7 @@ export function datosEmpaque(body = {}) {
  */
 export function aceptaVentas(e, config) {
   if (!e || e.estado === 'Entregado') return false;
-  if (e.web?.ordenId) return false; // 🌐 el empaque de una venta web es solo de esa orden
+  // 🌐 Un empaque web también recibe ventas (p. ej. un cambio de talla del mismo cliente), con la misma hora de cierre
   const { hoy, cerrado, inicio } = config || {};
   if (e.entregaEl) return e.entregaEl > hoy || (e.entregaEl === hoy && !cerrado);
   if (!inicio) return true;
