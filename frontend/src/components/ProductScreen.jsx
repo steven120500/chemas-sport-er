@@ -473,7 +473,9 @@ export default function ProductScreen({
       setIsEditing(true);
       if (data.product) setViewProduct(data.product);
     } catch (err) {
-      toast.error("Error al verificar bloqueo.");
+      // 👈 fetch solo falla así cuando el celular no llega al servidor (internet, VPN, bloqueador, Private Relay)
+      console.error("Error al verificar bloqueo:", err);
+      toast.error("No se pudo conectar con el servidor. Revisá el internet (probá con datos o con otra red).", { toastId: "lock-sin-conexion" });
     }
     setLoading(false);
   };
