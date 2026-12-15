@@ -33,6 +33,7 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
   const [sugerencias, setSugerencias] = useState([]);
   const elegidoAMano = useRef(false); // escogió "Empaque nuevo" a mano: se respeta aunque cambie la lista
   const nombreLlenado = useRef(""); // nombre que se llenó solo al escoger un empaque (no se vuelve a buscar)
+  const nombreEscrito = useRef(""); // lo que escribió la persona antes de que se llenara solo (vuelve si cambia de opción)
 
   // 🔎 Empaques abiertos parecidos al nombre (con pausa de 300 ms mientras escribe)
   useEffect(() => {
@@ -44,6 +45,7 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
     }
     if (nombreLlenado.current && q === nombreLlenado.current) return undefined; // 👈 lo llenó escoger(): la lista ya está
     nombreLlenado.current = "";
+    nombreEscrito.current = ""; // escribió otra cosa: eso es lo suyo
     let vigente = true;
     set({ buscando: true });
     const t = setTimeout(async () => {
@@ -70,17 +72,25 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
 
   const escoger = (e) => {
     elegidoAMano.current = !e;
-    if (!e) return set({ empaqueId: "", guiaYa: "", entregaYa: "" });
+    // 👤 Nombre que va en la venta: el del empaque escogido, o lo que escribió (si pasa a "Empaque nuevo")
+    const escrito = nombreEscrito.current || (cliente || "").trim();
+    const ponerNombre = (nombre) => {
+      if (!onCliente || !nombre || nombre === (cliente || "").trim()) return;
+      nombreEscrito.current = escrito;
+      nombreLlenado.current = nombre;
+      onCliente(nombre);
+    };
+    if (!e) {
+      // ↩️ Se había llenado con el nombre de otro empaque (p. ej. lo escogió por error): vuelve lo que escribió
+      if (nombreEscrito.current) ponerNombre(nombreEscrito.current);
+      return set({ empaqueId: "", guiaYa: "", entregaYa: "" });
+    }
     const guiaYa = e.guia?.numero ? `${e.guia.tipo || "Guía"} ${e.guia.numero}` : "";
     // 🚚 Si ese empaque ya dice cómo se entrega, se toma eso y no se vuelve a preguntar
     const entregaYa = ENTREGA_TXT[e.entrega] ? e.entrega : "";
     set((prev) => ({ empaqueId: e._id, guiaYa, entregaYa, entrega: entregaYa || prev.entrega || "" }));
     // 👤 El nombre de la venta queda completo, como el del empaque
-    const nombre = String(e.cliente || "").trim();
-    if (onCliente && nombre && nombre !== (cliente || "").trim()) {
-      nombreLlenado.current = nombre;
-      onCliente(nombre);
-    }
+    ponerNombre(String(e.cliente || "").trim());
   };
 
   const hayOpciones = sugerencias.length > 0;
