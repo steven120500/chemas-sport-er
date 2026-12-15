@@ -23,7 +23,7 @@ import {
 import { API_BASE, getToken } from "../authFetch";
 import { cldThumb } from "../cart/useCart";
 import ModalShell from "./ModalShell";
-import { diaBonito, esSinFecha, puedeEditarEmpaque, SIN_FECHA } from "../utils/empaque";
+import { diaBonito, esSinFecha, puedeEditarEmpaque, puedeTraerEmpaque, SIN_FECHA } from "../utils/empaque";
 import { generarPdfMensajero, generarPdfOficialCorreos } from "../utils/guiasPdf";
 
 const ESTADO = {
@@ -236,7 +236,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
       setLista((prev) => prev.filter((x) => x._id !== _id));
       setEntregados((prev) => prev.filter((x) => x._id !== _id));
     });
-    socket.on("empaqueConfig", (cfg) => cfg && setConfig((prev) => ({ ...cfg, puedeEditar: prev?.puedeEditar, puedeEditarEmpaque: prev?.puedeEditarEmpaque }))); // ⏰ cambiaron la hora en otro dispositivo
+    socket.on("empaqueConfig", (cfg) => cfg && setConfig((prev) => ({ ...cfg, puedeEditar: prev?.puedeEditar, puedeEditarEmpaque: prev?.puedeEditarEmpaque, puedeTraer: prev?.puedeTraer }))); // ⏰ cambiaron la hora en otro dispositivo
     socket.on("connect", () => cargar()); // al reconectar, por si se perdió algo
     return () => socket.disconnect();
   }, [user, cargar]);
@@ -302,7 +302,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
 
   // 🏬 Check "ya se trajo" de las burbujas (al instante, se devuelve si falla)
   const traer = async (it) => {
-    if (!puedeEditar) return toastHOT.error(SOLO_VER);
+    if (!puedeTraer) return toastHOT.error(SOLO_VER);
     const e = lista.find((x) => x._id === it.empaque._id) || it.empaque;
     const lista_ = !it.traida?.at;
     reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, traida: lista_ ? { por: user?.username, at: new Date().toISOString() } : undefined } : x)) });
@@ -326,6 +326,8 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const puedeHora = Boolean(isSuperUser || config?.puedeEditar); // 🔑 lo decide el backend (EMPAQUE_HORA_USUARIOS)
   // ✏️ Todos ven /empaque; cambiar cosas solo súper + EMPAQUE_USUARIOS (Ulises, Johan, Jairo, Dylan). Lo decide el backend.
   const puedeEditar = Boolean(isSuperUser || (config ? config.puedeEditarEmpaque : puedeEditarEmpaque(user)));
+  // 🏬 Check "ya se trajo" de las burbujas: además Jairo y Dylan (EMPAQUE_TRAIDA_USUARIOS)
+  const puedeTraer = Boolean(puedeEditar || (config && "puedeTraer" in config ? config.puedeTraer : puedeTraerEmpaque(user)));
   // 🙋 ¿Este empaque lo mandó el usuario? (puede mandar su mayorista a alistar cuando quiera)
   const esMio = (e) => {
     const n = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -942,7 +944,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                   {it.empaque.entregaEl && <small className="em-b2-mayorista">🗓️ Mayorista · {esSinFecha(it.empaque.entregaEl) ? "sin fecha" : it.empaque.entregaEl === hoy ? "se entrega hoy" : `entrega ${diaBonito(it.empaque.entregaEl)}`}</small>}
                   {it.traida?.at && <small className="em-b2-traida">✓ Ya se trajo{it.traida.por ? ` · ${it.traida.por}` : ""}</small>}
                 </span>
-                <button type="button" className={`em-b2-check ${it.traida?.at ? "is-on" : ""}`} onClick={() => traer(it)} disabled={!puedeEditar}
+                <button type="button" className={`em-b2-check ${it.traida?.at ? "is-on" : ""}`} onClick={() => traer(it)} disabled={!puedeTraer}
                   title={it.traida?.at ? "Quitar \"ya se trajo\"" : "Ya se trajo"} aria-pressed={!!it.traida?.at}>
                   <FaCheck />
                 </button>

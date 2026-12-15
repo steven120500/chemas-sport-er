@@ -64,13 +64,25 @@ export function puedeEditarEmpaque(user) {
   const lista = (process.env.EMPAQUE_USUARIOS || 'ulises,johan,jairo,dylan').split(',').map(sinTildes).filter(Boolean);
   return lista.includes(sinTildes(user.name));
 }
+// 🏬 El check "ya se trajo" de las burbujas (Bodega 1 / Bodega 2 / Tienda) lo pueden tocar además los de
+// EMPAQUE_TRAIDA_USUARIOS (por defecto Jairo y Dylan), aunque EMPAQUE_USUARIOS no los traiga.
+export function puedeTraerEmpaque(user) {
+  if (puedeEditarEmpaque(user)) return true;
+  if (!user?.id) return false;
+  const lista = (process.env.EMPAQUE_TRAIDA_USUARIOS || 'jairo,dylan').split(',').map(sinTildes).filter(Boolean);
+  const nombre = sinTildes(user.name);
+  return lista.includes(nombre) || lista.includes(nombre.split(/\s+/)[0]);
+}
+const requireTraida = (req, res, next) => (puedeTraerEmpaque(req.user)
+  ? next()
+  : res.status(403).json({ error: 'Solo Ulises, Johan, Jairo, Dylan o el súper usuario pueden marcar lo que se trajo.' }));
 const requireEmpaque = (req, res, next) => (puedeEditarEmpaque(req.user)
   ? next()
   : res.status(403).json({ error: 'Solo Ulises, Johan, Jairo, Dylan o el súper usuario pueden cambiar cosas en Empaque.' }));
 
 router.get('/config', async (req, res) => {
   try {
-    res.json({ ...(await leerConfigEmpaque()), puedeEditar: puedeCambiarHora(req.user), puedeEditarEmpaque: puedeEditarEmpaque(req.user) });
+    res.json({ ...(await leerConfigEmpaque()), puedeEditar: puedeCambiarHora(req.user), puedeEditarEmpaque: puedeEditarEmpaque(req.user), puedeTraer: puedeTraerEmpaque(req.user) });
   } catch (err) {
     enviarError(res, err, 'Error al leer la hora de cierre');
   }
@@ -100,7 +112,7 @@ router.put('/config', async (req, res) => {
     await doc.save();
     const config = await leerConfigEmpaque();
     req.app.get('io')?.to(ADMIN_ROOM).emit('empaqueConfig', config);
-    res.json({ ...config, puedeEditar: true, puedeEditarEmpaque: puedeEditarEmpaque(req.user) });
+    res.json({ ...config, puedeEditar: true, puedeEditarEmpaque: puedeEditarEmpaque(req.user), puedeTraer: puedeTraerEmpaque(req.user) });
   } catch (err) {
     enviarError(res, err, 'Error al guardar la hora de cierre');
   }
@@ -321,7 +333,7 @@ router.post('/:id/alistar', requireEmpaque, async (req, res) => {
 });
 
 /* ================= CHECK "YA SE TRAJO" (burbujas Bodega 1 / Bodega 2 / Tienda) ================= */
-router.post('/:id/traida', requireEmpaque, async (req, res) => {
+router.post('/:id/traida', requireTraida, async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;

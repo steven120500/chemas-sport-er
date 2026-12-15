@@ -66,3 +66,13 @@ export function puedeEditarEmpaque(user) {
   if (user.isSuperUser) return true;
   return EMPAQUE_USUARIOS.includes(sinTildes(user.username || user.name));
 }
+
+/** 🏬 ¿Puede tocar el check "ya se trajo" de las burbujas? Los de Empaque + Jairo y Dylan
+ *  (copia de EMPAQUE_TRAIDA_USUARIOS; la config trae puedeTraer). */
+export const EMPAQUE_TRAIDA_USUARIOS = ["jairo", "dylan"];
+export function puedeTraerEmpaque(user) {
+  if (puedeEditarEmpaque(user)) return true;
+  if (!user) return false;
+  const nombre = sinTildes(user.username || user.name);
+  return EMPAQUE_TRAIDA_USUARIOS.includes(nombre) || EMPAQUE_TRAIDA_USUARIOS.includes(nombre.split(/\s+/)[0]);
+}
