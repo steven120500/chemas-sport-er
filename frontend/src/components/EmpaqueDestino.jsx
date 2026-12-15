@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FaBoxOpen, FaPlus, FaCalendarAlt, FaMotorcycle, FaEnvelope, FaStore, FaClock } from "react-icons/fa";
 import { API_BASE } from "../authFetch";
-import { APARTADOS, EMPAQUE_INICIAL, diaBonito, esSinFecha } from "../utils/empaque";
+import { APARTADOS, EMPAQUE_INICIAL, diaBonito, esApartado, esSinFecha } from "../utils/empaque";
 
 const ENTREGAS = [
   { v: "mensajero", t: "Mensajero", icon: FaMotorcycle, c: "#0f2d5c" },
@@ -161,13 +161,17 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
                 </div>
               )}
               {v.mayorista && (
-                <small className="ed-ayuda">🗓️ Sale en “Mayoristas”{v.apartado ? ` con la etiqueta “Apartado ${v.apartado}”` : ""}. Cuando lo pida, en /empaque tocan “Empacar hoy”.</small>
+                <small className="ed-ayuda">
+                  {v.apartado
+                    ? `🔖 Entra hoy a “Por alistar” con la etiqueta “Apartado ${v.apartado}” (no hace falta escoger entrega).`
+                    : "🗓️ Sale en “Mayoristas” sin fecha. Cuando lo pida, en /empaque tocan “Empacar hoy”."}
+                </small>
               )}
             </div>
           )}
 
           {/* 🚚 ENTREGA: cómo se entrega (la guía se hace después desde /guias) */}
-          {!v.buscando && v.empaqueId !== null && (
+          {!v.buscando && v.empaqueId !== null && !esApartado(v) && (
             v.guiaYa ? (
               <small className="ed-ayuda">🚚 Ese empaque ya tiene la {v.guiaYa}.</small>
             ) : v.entregaYa && v.empaqueId ? (

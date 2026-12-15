@@ -10,6 +10,8 @@ export const EMPAQUE_INICIAL = { mandar: true, empaqueId: null, nota: "", mayori
 export const SIN_FECHA = "9999-12-31";
 /** 🔖 Apartados de mayorista (copia de EMPAQUE_APARTADOS del backend): etiqueta "Apartado Angie" en la tarjeta */
 export const APARTADOS = ["Angie", "Johanna"];
+/** 🔖 Empaque nuevo de mayorista marcado como apartado: no pide entrega y entra a alistar HOY (no sin fecha) */
+export const esApartado = (v) => Boolean(v?.mayorista && v?.apartado && v?.empaqueId === "");
 export const esSinFecha = (ymd) => ymd === SIN_FECHA;
 
 /** 🚦 Qué falta escoger en "Mandar a empaque" ('' = todo bien) */
@@ -17,6 +19,7 @@ export function faltaEmpaque(v) {
   if (!v?.mandar) return "";
   if (v.buscando) return "Esperá un toque: estoy buscando si el cliente ya tiene un empaque abierto.";
   if (v.empaqueId === null || v.empaqueId === undefined) return "Escogé a qué empaque va: uno de los abiertos o “Empaque nuevo”.";
+  if (esApartado(v)) return ""; // 🔖 apartado: no se pregunta la entrega
   if (!v.guiaYa && !v.entrega) return "Escogé la entrega: mensajero, Correos, recoge en tienda o sin definir.";
   return "";
 }
@@ -48,8 +51,9 @@ export function empaquePayload(v, cliente) {
   if (!v?.mandar) return null;
   const entrega = ["mensajero", "correos", "tienda"].includes(v.entrega) ? v.entrega : undefined; // "despues" = no se toca
   const nuevo = { cliente: (cliente || "").trim(), nota: (v.nota || "").trim(), entregaEl: v.mayorista && !v.empaqueId ? SIN_FECHA : "", entrega };
-  // 🗓️ Mayorista al vender: siempre sin fecha (se manda a alistar con "Empacar hoy"); 🔖 apartado opcional
-  if (v.mayorista && !v.empaqueId && v.apartado) nuevo.apartado = v.apartado;
+  // 🗓️ Mayorista al vender: sin fecha (se manda a alistar con "Empacar hoy").
+  // 🔖 Apartado Angie / Johanna: sin entrega y a alistar hoy mismo (los chiquillos lo alistan de una vez)
+  if (esApartado(v)) { nuevo.apartado = v.apartado; nuevo.entregaEl = ymdCR(); delete nuevo.entrega; }
   return v.empaqueId ? { empaqueId: v.empaqueId, nuevo } : { nuevo };
 }
 

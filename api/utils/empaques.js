@@ -8,7 +8,7 @@ import Empaque, { siguienteNumeroEmpaque } from '../models/Empaque.js';
 import Product from '../models/Product.js';
 import EmpaqueGuiaPdf from '../models/EmpaqueGuiaPdf.js';
 import { ADMIN_ROOM } from './realtime.js';
-import { empacadoresEmpaque, leerConfigEmpaque } from '../models/EmpaqueConfig.js';
+import { cierreDesde, empacadoresEmpaque, leerConfigEmpaque, ymdMas } from '../models/EmpaqueConfig.js';
 import { Contador } from '../models/Pedido.js';
 
 /** 🧑‍🔧 Empacador del próximo empaque: por turnos (uno para Ulises, uno para Johan, …). Atómico con el contador 'empacador'. */
@@ -139,6 +139,8 @@ export function datosEmpaque(body = {}) {
  * 🔒 ¿Todavía se le pueden meter camisetas a este empaque?
  * Normal: solo si es de la tanda abierta (creado desde el último cierre). Mayorista: hasta el cierre de su día.
  */
+const esSinFechaYMD = (ymd) => ymd === '9999-12-31'; // 🗓️ mayorista sin fecha (SIN_FECHA del frontend)
+
 export function aceptaVentas(e, config) {
   if (!e || e.estado === 'Entregado') return false;
   // 🌐 Un empaque web también recibe ventas (p. ej. un cambio de talla del mismo cliente), con la misma hora de cierre
@@ -203,6 +205,12 @@ export async function agregarVentasAEmpaque({ destino = {}, logs = [], por = '',
     const datos = datosEmpaque(destino.nuevo || {});
     const cliente = datos.cliente || clienteDeVenta(nuevas[0]) || 'Cliente';
     empaque = new Empaque({ ...datos, cliente, numero: await siguienteNumeroEmpaque(), empacador: await siguienteEmpacador(), creadoPor: por, items: [] });
+  }
+
+  // 🔖 Apartado nuevo (Angie / Johanna): a alistar hoy; si ya pasó el cierre, el próximo día que cierra (como una venta normal)
+  if (empaque.isNew && empaque.apartado && !esSinFechaYMD(empaque.entregaEl)) {
+    const cfg = await leerConfigEmpaque();
+    empaque.entregaEl = cfg.cerrado ? cierreDesde(ymdMas(cfg.hoy, 1), cfg.dias, cfg.horaNormal).dia : cfg.hoy;
   }
 
   // 🔴 Si el empaque ya se estaba alistando (o ya tiene guía), lo que entra va marcado como NUEVA
