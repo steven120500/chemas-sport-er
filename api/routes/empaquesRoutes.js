@@ -12,7 +12,7 @@ import { ADMIN_ROOM } from '../utils/realtime.js';
 import { requireAuth, requireSuper } from '../middleware/auth.js';
 import { alistadoEmpaqueAOrden } from '../utils/empaqueWeb.js';
 import {
-  siguienteEmpacador, aceptaVentas, agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
+  siguienteEmpacador, aceptaVentas, hayQueSacar, empaqueVacio, agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
 } from '../utils/empaques.js';
 
 const router = express.Router();
@@ -152,12 +152,15 @@ router.get('/sugerencias', async (req, res) => {
       .map((e) => {
         const suyas = (e.clienteNorm || '').split(' ');
         const coinciden = palabras.filter((p) => suyas.some((s) => s.startsWith(p) || p.startsWith(s))).length;
-        return { e, puntos: e.clienteNorm === q && q ? 100 : coinciden };
-      })
-      .filter((x) => (palabras.length ? x.puntos > 0 : !x.e.guia?.numero))
+        return { e, coinciden, puntos: e.clienteNorm === q && q ? 100 : coinciden };
+      });
+    // 🔎 Si alguno trae TODAS las palabras ("jose brice" → José … Briceño), solo esos; si no, los que traen alguna
+    const conTodas = puntuados.some((x) => palabras.length && x.coinciden === palabras.length);
+    const lista = puntuados
+      .filter((x) => (palabras.length ? (conTodas ? x.coinciden === palabras.length : x.puntos > 0) : !x.e.guia?.numero))
       .sort((a, b) => b.puntos - a.puntos || new Date(b.e.cambioAt) - new Date(a.e.cambioAt))
       .slice(0, paraGuia ? 10 : 5);
-    res.json(puntuados.map(({ e }) => {
+    res.json(lista.map(({ e }) => {
       const { items, ...resto } = conResumen(e);
       return { ...resto, items: undefined, guia: e.guia ? { tipo: e.guia.tipo, numero: e.guia.numero } : undefined };
     }));
@@ -252,6 +255,23 @@ router.put('/:id', requireEmpaque, async (req, res) => {
   }
 });
 
+// 📦 Mayorista de otro día (o sin fecha) → a alistar hoy. Lo puede hacer un editor de empaque o quien lo mandó (creadoPor).
+router.post('/:id/empacar-hoy', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const esDueno = sinTildes(e.creadoPor) && sinTildes(e.creadoPor) === sinTildes(req.user.name);
+    if (!puedeEditarEmpaque(req.user) && !esDueno) return res.status(403).json({ error: 'Solo quien mandó este mayorista o los de Empaque lo pueden mandar a alistar.' });
+    const hoy = ymdCR(new Date());
+    if (e.estado !== 'Abierto' || !e.entregaEl || e.entregaEl <= hoy) return res.status(409).json({ error: 'Este empaque ya está para hoy.' });
+    e.entregaEl = hoy;
+    evento(e, 'Lo mandó a alistar hoy', req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al mandar a alistar');
+  }
+});
+
 /* ================= CHECK "YA LA ALISTÉ" ================= */
 router.post('/:id/alistar', requireEmpaque, async (req, res) => {
   try {
@@ -292,7 +312,13 @@ router.post('/:id/quitada', requireEmpaque, async (req, res) => {
     const it = e.items.id(req.body?.itemId);
     if (!it || !it.anulada?.at) return res.status(404).json({ error: 'Esa camiseta no está anulada.' });
     it.quitada = { por: req.user.name, at: new Date() };
-    evento(e, `Sacó del paquete ${it.camiseta}${it.talla ? ` ${it.talla}` : ''} (venta anulada)`, req.user.name);
+    evento(e, `Sacó del paquete ${it.camiseta}${it.talla ? ` ${it.talla}` : ''} (${it.sacada ? 'la sacaron del pedido' : 'venta anulada'})`, req.user.name);
+    // 🗑️ Era lo último: el empaque ya no tiene nada que mandar
+    if (empaqueVacio(e)) {
+      await Empaque.deleteOne({ _id: e._id });
+      emitirEmpaqueEliminado(req.app.get('io'), e._id);
+      return res.json({ _id: String(e._id), estado: 'Eliminado' });
+    }
     await guardarYResponder(req, res, e);
   } catch (err) {
     enviarError(res, err, 'Error al guardar');
@@ -307,12 +333,19 @@ router.delete('/:id/items/:itemId', requireEmpaque, async (req, res) => {
     const it = e.items.id(req.params.itemId);
     if (!it) return res.status(404).json({ error: 'Esa camiseta ya no está en el empaque.' });
     // 🔒 Pasada la hora de cierre, lo que entró antes ya no se cambia
-    const { corte, cerrado, hoy } = await leerConfigEmpaque();
+    const config = await leerConfigEmpaque();
+    const { corte, cerrado, hoy } = config;
     const mayoristaFuturo = e.entregaEl && e.entregaEl > hoy; // 🗓️ todavía no es su día: se puede cambiar
     if (cerrado && !mayoristaFuturo && new Date(it.agregadoAt) < corte) return res.status(409).json({ error: 'Ya pasó la hora de cierre: no se puede cambiar.' });
     const nombre = `${it.camiseta}${it.talla ? ` ${it.talla}` : ''}`;
     const webIndex = it.webIndex;
-    it.deleteOne();
+    // ❌ Ya estaba alistada: queda como "QUITAR DEL PAQUETE" (Con cambios) hasta que toquen "Ya la saqué".
+    //    Se suelta la venta (historyId) para que se pueda mandar a otro empaque.
+    if (hayQueSacar(e, it, config)) {
+      it.anulada = { por: req.user.name, at: new Date() };
+      it.sacada = true;
+      it.historyId = '';
+    } else it.deleteOne();
     e.cambioAt = new Date();
     evento(e, `Sacó ${nombre} del empaque (la venta sigue igual)`, req.user.name);
     await guardarYResponder(req, res, e);
@@ -363,9 +396,10 @@ router.delete('/:id/guia', async (req, res) => {
   try {
     const e = await cargar(req, res);
     if (!e) return;
-    // 📄 La guía PDF la sube y la quita cualquiera; las demás guías solo los editores de empaque
-    if (!e.guia?.pdf?.id && !puedeEditarEmpaque(req.user)) return res.status(403).json({ error: 'Solo Ulises, Johan, Jairo, Dylan o el súper usuario pueden quitar esa guía.' });
-    if (e.guia?.numero) evento(e, `Quitó la guía ${e.guia.numero} del empaque`, req.user.name);
+    // ✕ Desasignar la guía (si se pegó la que no era; sigue en /guias): solo quien mandó el empaque (creadoPor) o el súper usuario
+    const esDueno = sinTildes(e.creadoPor) && sinTildes(e.creadoPor) === sinTildes(req.user.name);
+    if (!req.user.isSuperUser && !esDueno) return res.status(403).json({ error: `Solo ${e.creadoPor || 'quien mandó este empaque'} o el súper usuario pueden quitar esta guía.` });
+    if (e.guia?.numero) evento(e, `Quitó la guía ${e.guia.tipo || ''} ${e.guia.numero} del empaque`.replace(/\s+/g, ' '), req.user.name);
     const pdfId = e.guia?.pdf?.id;
     e.guia = undefined;
     if (pdfId) await EmpaqueGuiaPdf.deleteOne({ _id: pdfId }).catch(() => {});

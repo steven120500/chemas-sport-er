@@ -9,6 +9,16 @@ const API_BASE = "https://chemas-sport-er-backend.onrender.com";
 
 function pad2(n) { return n < 10 ? `0${n}` : `${n}`; }
 
+// 🔁 "Solo actualizar" (ajustó stock) que solo rebajó camisetas (no un traspaso entre bodegas): se puede devolver al stock
+const normNombre = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+function rebajasDeAjuste(log) {
+  if (!/ajust/i.test(String(log?.action || ""))) return 0;
+  const txt = typeof log.details === "string" ? log.details : "";
+  const cambios = [...txt.matchAll(/\[[^\]]*\]\s*:\s*(\d+)\s*(?:->|→)\s*(\d+)/g)];
+  if (!cambios.length || cambios.some(([, a, b]) => Number(b) > Number(a))) return 0;
+  return cambios.reduce((n, [, a, b]) => n + (Number(a) - Number(b)), 0);
+}
+
 const BASE_USERS = ["Alisson", "Angie", "ChemaSportER", "Ema", "Johan", "Johanna", "Jose", "JuanPa", "Stef", "Stefanie", "Steven"];
 
 export default function HistoryPage({ isSuperUser = false }) {
@@ -49,6 +59,40 @@ export default function HistoryPage({ isSuperUser = false }) {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  // 🔁 Devolver al stock un "Solo actualizar" (mismo endpoint que anular una venta: también la saca de su empaque)
+  const [devolviendo, setDevolviendo] = useState("");
+  const puedeDevolver = (log) => esSuperAdmin || (normNombre(log.user) && normNombre(log.user) === normNombre(storedUser?.username));
+  const devolverAjuste = async (log) => {
+    if (devolviendo) return;
+    setDevolviendo(log._id);
+    try {
+      const res = await fetch(`${API_BASE}/api/sales/anular/${log._id}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId: log.productId || null, item: log.item }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Error ${res.status} al devolver`);
+      setLogs((prev) => prev.filter((l) => l._id !== log._id));
+      toastHOT.success("Devuelta al stock (y quitada del empaque).");
+    } catch (err) {
+      toastHOT.error(err.message || "No se pudo devolver.");
+    } finally {
+      setDevolviendo("");
+    }
+  };
+  const confirmarDevolver = (log, n) => {
+    toastHOT((t) => (
+      <div className="text-center p-2 text-black font-sans">
+        <p className="font-black text-sm mb-1">¿Devolver al stock?</p>
+        <p className="text-xs text-gray-600 mb-3">Se suman <strong>{n} camiseta(s)</strong> de {log.item} donde estaban, se borra este registro y, si estaba en un empaque, sale de ahí.</p>
+        <div className="flex gap-2 justify-center">
+          <button onClick={() => { toastHOT.dismiss(t.id); devolverAjuste(log); }} className="bg-red-600 text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-red-700 cursor-pointer">Sí, devolver</button>
+          <button onClick={() => toastHOT.dismiss(t.id)} className="bg-gray-100 text-gray-700 px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-gray-200 cursor-pointer">Cancelar</button>
+        </div>
+      </div>
+    ), { duration: 10000 });
+  };
 
   useEffect(() => {
     setSelectedLogs([]);
@@ -405,6 +449,17 @@ export default function HistoryPage({ isSuperUser = false }) {
                               >
                                   <span>Copiar</span>
                               </button>
+                              {/* 🔁 Solo actualizar que rebajó stock: devolverlo (también lo saca del empaque) */}
+                              {rebajasDeAjuste(log) > 0 && puedeDevolver(log) && (
+                                <button
+                                    type="button"
+                                    disabled={Boolean(devolviendo)}
+                                    onClick={() => confirmarDevolver(log, rebajasDeAjuste(log))}
+                                    className="w-full mt-2 py-3 bg-white hover:bg-red-600 hover:text-white rounded-xl text-[11px] font-black tracking-wider uppercase transition-all flex items-center justify-center gap-2 cursor-pointer border border-red-600 text-red-600 disabled:opacity-50"
+                                >
+                                    <span>{devolviendo === log._id ? "Devolviendo…" : "Devolver al stock"}</span>
+                                </button>
+                              )}
                           </div>
                         )}
                       </li>

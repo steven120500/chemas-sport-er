@@ -26,6 +26,7 @@ const itemSchema = new mongoose.Schema(
     traida:     { type: quienCuando, default: undefined }, // 🏬 ya la trajeron de su bodega/tienda (check de las burbujas)
     anulada:    { type: quienCuando, default: undefined }, // la venta se anuló
     quitada:    { type: quienCuando, default: undefined }, // confirmaron que la sacaron del paquete
+    sacada:     { type: Boolean, default: undefined }, // ✕ la sacaron del empaque (la venta sigue); si estaba alistada queda "QUITAR"
   },
   { _id: true }
 );

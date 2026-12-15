@@ -55,9 +55,11 @@ const enTab = (e, tab, dia, hoy) => {
 const fechaHora = (d) => (d ? new Date(d).toLocaleString("es-CR", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" }) : "");
 // 🔍 Foto grande (Cloudinary con ancho fijo, nunca la original)
 const cldGrande = (url) => (url && url.includes("res.cloudinary.com") ? url.replace(/\/upload\/(?!.*(f_auto|q_auto|w_|h_))/, "/upload/f_auto,q_auto:eco,c_limit,w_1000/") : url);
-const tieneCambios = (e) => e.resumen?.nuevas > 0;
-// 👕 Solo lo que se va a mandar: las camisetas de ventas anuladas no se muestran nunca
-const activos = (e) => (e.items || []).filter((i) => !i.anulada?.at);
+const tieneCambios = (e) => e.resumen?.nuevas > 0 || e.resumen?.porQuitar > 0;
+// ❌ Salió del empaque (venta anulada o ✕) pero ya estaba alistada: sale como "QUITAR DEL PAQUETE" hasta "Ya la saqué"
+const porSacar = (i) => Boolean(i.anulada?.at && i.alistado?.at && !i.quitada?.at);
+// 👕 Lo que se ve: lo que se va a mandar + lo que hay que sacar del paquete (las demás anuladas no se muestran)
+const activos = (e) => (e.items || []).filter((i) => !i.anulada?.at || porSacar(i));
 
 // ⏰ HORA DE CIERRE (Costa Rica, UTC-6). Pasada la hora: solo se ve lo que entró antes y ya no se cambia nada.
 const HORA_DEFAULT = "15:00";
@@ -152,11 +154,13 @@ const horaBonita = (hora) => {
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "a. m." : "p. m."}`;
 };
 // 📊 Resumen con solo las camisetas que se ven (mismo cálculo que resumenEmpaque del backend)
-function resumenDe(items) {
+function resumenDe(todos) {
+  const items = todos.filter((i) => !i.anulada?.at);
+  const porQuitar = todos.filter(porSacar).length;
   const alistadas = items.filter((i) => i.alistado?.at).length;
   const nuevas = items.filter((i) => i.nueva && !i.alistado?.at).length;
-  const estado = items.length && alistadas === items.length ? "listo" : alistadas > 0 ? "alistando" : "por_alistar";
-  return { total: items.length, alistadas, nuevas, estado };
+  const estado = items.length && alistadas === items.length && !porQuitar ? "listo" : alistadas > 0 || porQuitar ? "alistando" : "por_alistar";
+  return { total: items.length, alistadas, nuevas, porQuitar, estado };
 }
 
 async function api(path, { method = "GET", body } = {}) {
@@ -222,6 +226,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
         const antes = prev.find((x) => x._id === e._id);
         if (!antes) toastHOT(`📦 Empaque nuevo #${e.numero} · ${e.cliente}`, { icon: "📦" });
         else if ((e.resumen?.nuevas || 0) > (antes.resumen?.nuevas || 0)) toastHOT(`🔴 Agregaron camiseta al #${e.numero} · ${e.cliente}`, { duration: 6000 });
+        else if ((e.resumen?.porQuitar || 0) > (antes.resumen?.porQuitar || 0)) toastHOT(`❌ Quitaron una camiseta alistada del #${e.numero} · ${e.cliente}: sacala del paquete`, { duration: 8000 });
         return [e, ...sin].sort((a, b) => new Date(b.cambioAt) - new Date(a.cambioAt));
       });
       setEntregados((prev) => (e.estado === "Entregado" ? [e, ...prev.filter((x) => x._id !== e._id)] : prev.filter((x) => x._id !== e._id)));
@@ -320,6 +325,11 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const puedeHora = Boolean(isSuperUser || config?.puedeEditar); // 🔑 lo decide el backend (EMPAQUE_HORA_USUARIOS)
   // ✏️ Todos ven /empaque; cambiar cosas solo súper + EMPAQUE_USUARIOS (Ulises, Johan, Jairo, Dylan). Lo decide el backend.
   const puedeEditar = Boolean(isSuperUser || (config ? config.puedeEditarEmpaque : puedeEditarEmpaque(user)));
+  // 🙋 ¿Este empaque lo mandó el usuario? (puede mandar su mayorista a alistar cuando quiera)
+  const esMio = (e) => {
+    const n = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    return Boolean(n(e?.creadoPor) && n(e.creadoPor) === n(user?.username));
+  };
   const hoy = ymdCR(ahora);
   const diaVer = dia && dia !== hoy ? dia : hoy;
   const esHoy = diaVer === hoy;
@@ -607,7 +617,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
 
         {conteos.cambios > 0 && tab !== "cambios" && (
           <button type="button" className="em-alerta" onClick={() => setTab("cambios")}>
-            <FaExclamationTriangle /> {conteos.cambios === 1 ? "1 empaque cambió" : `${conteos.cambios} empaques cambiaron`} después de empezar a alistarlos (camisetas nuevas). Ver
+            <FaExclamationTriangle /> {conteos.cambios === 1 ? "1 empaque cambió" : `${conteos.cambios} empaques cambiaron`} después de empezar a alistarlos (camisetas nuevas o que hay que sacar). Ver
           </button>
         )}
 
@@ -672,14 +682,15 @@ export default function EmpaquePage({ user, isSuperUser }) {
                               <FaFilePdf /> PDF
                             </button>
                           )}
-                          {e.guia.pdf?.id && abierto && (
-                            sacando === `pdf-${e._id}` ? (
+                          {/* ✕ Desasignar la guía (solo quien mandó el empaque o el súper): si se pegó la que no era. La guía sigue en /guias */}
+                          {abierto && (isSuperUser || esMio(e)) && (
+                            sacando === `guia-${e._id}` ? (
                               <span className="em-confirm">
-                                <button type="button" className="em-mini is-red" onClick={() => { setSacando(""); accion(() => api(`/${e._id}/guia`, { method: "DELETE" }), "Guía PDF quitada"); }}>Quitar</button>
+                                <button type="button" className="em-mini is-red" onClick={() => { setSacando(""); accion(() => api(`/${e._id}/guia`, { method: "DELETE" }), `Guía ${e.guia.numero} quitada del #${e.numero}`); }}>Quitar guía</button>
                                 <button type="button" className="em-mini" onClick={() => setSacando("")}>No</button>
                               </span>
                             ) : (
-                              <button type="button" className="em-x" title="Quitar la guía PDF (si se subió la que no era)" onClick={() => setSacando(`pdf-${e._id}`)}><FaTimes /></button>
+                              <button type="button" className="em-x" title={e.guia.pdf?.id ? "Quitar la guía PDF (si se subió la que no era)" : "Quitar esta guía del empaque (si se asignó la que no era). La guía sigue en /guias."} onClick={() => setSacando(`guia-${e._id}`)}><FaTimes /></button>
                             )
                           )}
                           {e.guia.datos && (
@@ -764,7 +775,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                             </small>
                             {it.atrasada && <em className="em-tag is-atrasada">ATRASADA · entró {fechaHora(it.agregadoAt)}</em>}
                             {it.nueva && !it.alistado?.at && !anulada && <em className="em-tag is-nueva">NUEVA · {fechaHora(it.agregadoAt)}{it.vendedor ? ` · ${it.vendedor}` : ""}</em>}
-                            {quitar && <em className="em-tag is-quitar">QUITAR DEL PAQUETE · venta anulada</em>}
+                            {quitar && <em className="em-tag is-quitar">QUITAR DEL PAQUETE · {it.sacada ? "la sacaron del pedido" : "venta anulada"}</em>}
                             {anulada && !quitar && <em className="em-tag is-gris">Venta anulada{it.quitada?.at ? " · ya se sacó" : ""}</em>}
                             {it.alistado?.at && !anulada && <small className="em-ok">✓ {it.alistado.por || "Alistada"} · {fechaHora(it.alistado.at)}</small>}
                           </span>
@@ -789,12 +800,13 @@ export default function EmpaquePage({ user, isSuperUser }) {
                   {e.nota && <p className="em-nota"><b>Observación:</b> {e.nota}</p>}
 
                   {/* 👈 Sin Datos, Copiar ni Historial. "Entregado" solo en los mayoristas (los normales se van solos al día siguiente); borrar: súper usuario */}
-                  {(isSuperUser || (e.entregaEl && puedeEditar)) && (
+                  {(isSuperUser || (e.entregaEl && (puedeEditar || esMio(e)))) && (
                     <div className="em-actions">
-                      {/* 📦 Mayorista sin fecha (o de otro día): el día que lo pide se manda a empacar → entra a Por alistar de hoy */}
-                      {e.entregaEl > hoy && abierto && puedeEditar && (
+                      {/* 📦 Mayorista sin fecha (o de otro día): el día que lo pide se manda a empacar → entra a Por alistar de hoy.
+                          También lo puede hacer quien lo mandó (creadoPor), aunque no edite empaques. */}
+                      {e.entregaEl > hoy && abierto && (puedeEditar || esMio(e)) && (
                         <button type="button" className="em-btn is-empacar"
-                          onClick={() => accion(() => api(`/${e._id}`, { method: "PUT", body: { entregaEl: hoy } }), `#${e.numero} mandado a empacar hoy`)}>
+                          onClick={() => accion(() => api(`/${e._id}/empacar-hoy`, { method: "POST" }), `#${e.numero} mandado a alistar hoy`)}>
                           <FaBoxOpen /> Empacar hoy
                         </button>
                       )}

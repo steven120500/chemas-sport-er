@@ -5238,6 +5238,8 @@ button.em-b2-check.is-on { background: #16a34a; border-color: #16a34a; color: #f
 /* 📦 EmpaqueDestino (modal de venta y /history) */
 .ed-box { gap: 10px; }
 .ed-ayuda { font-size: 11px; font-weight: 600; color: #71717a; }
+.ed-ayuda .ed-cambiar { display: inline; padding: 0; margin-left: 4px; background: none; border: 0; color: #0f2d5c; font-size: 11px; font-weight: 800; text-decoration: underline; cursor: pointer; }
+.ed-ayuda .ed-cambiar:hover { transform: none; border: 0; background: none; color: #000; }
 .ed-opciones { display: flex; flex-direction: column; gap: 6px; }
 .md-card .ed-op { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1.5px solid #e4e4e7; background: #fff; color: #000; text-align: left; transform: none; }
 .md-card .ed-op:hover { transform: none; border-color: #a1a1aa; }

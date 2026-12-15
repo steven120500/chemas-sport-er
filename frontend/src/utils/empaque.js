@@ -3,7 +3,7 @@
 //            "" = empaque nuevo; id = agregar a ese. buscando = se están buscando sus empaques (no deja registrar).
 // entrega: "" = sin escoger · "mensajero" | "correos" · "tienda" (recoge) · "despues" (sin definir). La guía siempre se hace desde /guias.
 // guiaYa = el empaque escogido ya tiene guía (no se pregunta la entrega).
-export const EMPAQUE_INICIAL = { mandar: true, empaqueId: null, nota: "", mayorista: false, sinFecha: false, entregaEl: "", entrega: "", buscando: false, guiaYa: "" };
+export const EMPAQUE_INICIAL = { mandar: true, empaqueId: null, nota: "", mayorista: false, sinFecha: false, entregaEl: "", entrega: "", buscando: false, guiaYa: "", entregaYa: "" };
 
 /** 🗓️ Mayorista SIN FECHA (no se sabe cuándo lo pide el cliente): se guarda como un día lejano, así junta ventas y
  *  sale solo en "Mayoristas" hasta que en /empaque lo manden a empacar (le ponen hoy u otro día). Igual en el backend. */

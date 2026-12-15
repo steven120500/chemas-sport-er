@@ -867,7 +867,7 @@ export default function ProductAdminEditor({
               )}
 
               {/* 📦 EMPAQUE: nuevo o agregar al que ya tiene abierto este cliente */}
-              <EmpaqueDestino cliente={buyerName} value={empaque} onChange={setEmpaque} />
+              <EmpaqueDestino cliente={buyerName} value={empaque} onChange={setEmpaque} onCliente={setBuyerName} />
               {empaque.mandar && <p className="md-hint">🔁 “Solo actualizar” (cambios) también la manda a empaque, pero no cuenta como venta ni comisión.</p>}
             </>
           ) : (

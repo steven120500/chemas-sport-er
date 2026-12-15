@@ -19,7 +19,11 @@ const ENTREGAS = [
   { v: "despues", t: "Sin definir", icon: FaClock, c: "#71717a" },
 ];
 
-export default function EmpaqueDestino({ cliente, value, onChange, permitirApagar = true }) {
+const ENTREGA_TXT = { mensajero: "Mensajero", correos: "Correos", tienda: "Recoge en tienda" };
+
+// onCliente (opcional): al escoger un empaque abierto, el nombre del cliente se llena con el del empaque
+// (si escribieron "ste" y escogen "Steven Corrales", la venta queda a nombre de Steven Corrales).
+export default function EmpaqueDestino({ cliente, value, onChange, permitirApagar = true, onCliente }) {
   const v = value || EMPAQUE_INICIAL;
   // onChange es un setState: se le pasa una función para no pisar cambios hechos mientras se buscaba
   const set = (patch) => onChange((prev) => {
@@ -28,6 +32,7 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
   });
   const [sugerencias, setSugerencias] = useState([]);
   const elegidoAMano = useRef(false); // escogió "Empaque nuevo" a mano: se respeta aunque cambie la lista
+  const nombreLlenado = useRef(""); // nombre que se llenó solo al escoger un empaque (no se vuelve a buscar)
 
   // 🔎 Empaques abiertos parecidos al nombre (con pausa de 300 ms mientras escribe)
   useEffect(() => {
@@ -37,6 +42,8 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
       set({ buscando: false, empaqueId: v.mandar && q.length ? "" : null, guiaYa: "" });
       return undefined;
     }
+    if (nombreLlenado.current && q === nombreLlenado.current) return undefined; // 👈 lo llenó escoger(): la lista ya está
+    nombreLlenado.current = "";
     let vigente = true;
     set({ buscando: true });
     const t = setTimeout(async () => {
@@ -50,11 +57,11 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
       setSugerencias(lista);
       // 🚦 Nada preseleccionado: sin empaques abiertos → nuevo; con empaques → se queda lo que escogió si sigue en la lista
       set((prev) => {
-        if (!lista.length) return { buscando: false, empaqueId: "", guiaYa: "" };
+        if (!lista.length) return { buscando: false, empaqueId: "", guiaYa: "", entregaYa: "" };
         const sigue = prev.empaqueId && lista.some((e) => e._id === prev.empaqueId);
         if (sigue) return { buscando: false };
         if (prev.empaqueId === "" && elegidoAMano.current) return { buscando: false };
-        return { buscando: false, empaqueId: null, guiaYa: "" };
+        return { buscando: false, empaqueId: null, guiaYa: "", entregaYa: "" };
       });
     }, 300);
     return () => { vigente = false; clearTimeout(t); };
@@ -63,10 +70,17 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
 
   const escoger = (e) => {
     elegidoAMano.current = !e;
-    if (!e) return set({ empaqueId: "", guiaYa: "" });
+    if (!e) return set({ empaqueId: "", guiaYa: "", entregaYa: "" });
     const guiaYa = e.guia?.numero ? `${e.guia.tipo || "Guía"} ${e.guia.numero}` : "";
-    // 🚚 Si ese empaque ya decía cómo se entrega, se toma eso (solo porque lo escogieron a mano)
-    set((prev) => ({ empaqueId: e._id, guiaYa, entrega: prev.entrega || (e.entrega === "tienda" ? "tienda" : "") }));
+    // 🚚 Si ese empaque ya dice cómo se entrega, se toma eso y no se vuelve a preguntar
+    const entregaYa = ENTREGA_TXT[e.entrega] ? e.entrega : "";
+    set((prev) => ({ empaqueId: e._id, guiaYa, entregaYa, entrega: entregaYa || prev.entrega || "" }));
+    // 👤 El nombre de la venta queda completo, como el del empaque
+    const nombre = String(e.cliente || "").trim();
+    if (onCliente && nombre && nombre !== (cliente || "").trim()) {
+      nombreLlenado.current = nombre;
+      onCliente(nombre);
+    }
   };
 
   const hayOpciones = sugerencias.length > 0;
@@ -156,6 +170,11 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
           {!v.buscando && v.empaqueId !== null && (
             v.guiaYa ? (
               <small className="ed-ayuda">🚚 Ese empaque ya tiene la {v.guiaYa}.</small>
+            ) : v.entregaYa && v.empaqueId ? (
+              <small className="ed-ayuda">
+                🚚 Ese empaque ya va por <b>{ENTREGA_TXT[v.entregaYa]}</b>.{" "}
+                <button type="button" className="ed-cambiar" onClick={() => set({ entregaYa: "" })}>Cambiar</button>
+              </small>
             ) : (
               <div className="ed-entrega">
                 <span className={`md-label ${!v.entrega ? "is-falta" : ""}`}>{v.entrega ? "Entrega" : "👉 ¿Cómo se entrega?"}</span>

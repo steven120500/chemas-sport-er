@@ -71,6 +71,15 @@ router.post('/anular/:id', requireAuth, async (req, res) => {
       }
     }
 
+    // 🔁 "Solo actualizar" (ajustó stock): solo se devuelve si únicamente rebajó. Si algo subió fue un traspaso
+    // entre bodegas (o una entrada) y devolverlo sumaría camisetas que nunca salieron.
+    if (/ajust/i.test(String(log.action || ''))) {
+      const cambios = [...detailsStr.matchAll(/\[[^\]]*\]\s*:\s*(\d+)\s*(?:->|→)\s*(\d+)/g)];
+      if (!cambios.length || cambios.some(([, a, b]) => Number(b) > Number(a))) {
+        return res.status(409).json({ error: 'Ese ajuste movió camisetas entre bodegas: no se puede devolver solo. Corregilo editando el producto.' });
+      }
+    }
+
     // 3. Obtenemos las tallas válidas a devolver
     let prendas = [];
     if (Array.isArray(req.body?.items) && req.body.items.length > 0) {
@@ -90,7 +99,9 @@ router.post('/anular/:id', requireAuth, async (req, res) => {
         const newV = Number(valorNuevo) || 0;
         
         // 🔥 Corrección: Identificar correctamente Tienda, Bodega 1 y Bodega 2
-        const subStr = cleanDetails.substring(0, m.index);
+        // 👈 Solo el pedazo de este cambio (desde el último "|"): antes leía todo lo de atrás y en
+        // "Bodega 1[M]: 3 → 2 | Tienda[M]: 1 → 0" devolvía la de Tienda a Bodega 1
+        const subStr = cleanDetails.substring(cleanDetails.lastIndexOf('|', m.index) + 1, m.index);
         let tienda = "Tienda";
         if (subStr.includes("Bodega 2") || subStr.includes("Tienda #2")) tienda = "Bodega 2";
         else if (subStr.includes("Bodega 1") || subStr.includes("Tienda #1")) tienda = "Bodega 1";

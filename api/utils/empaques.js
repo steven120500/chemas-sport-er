@@ -69,12 +69,28 @@ export function itemsDeVenta(log, product) {
   return filas;
 }
 
+/** ❌ Camiseta que salió del empaque (venta anulada o ✕) pero ya estaba alistada: falta sacarla del paquete físico */
+export const porSacar = (i) => Boolean(i.anulada?.at && i.alistado?.at && !i.quitada?.at);
+
+/**
+ * ¿Hay que avisar que saquen esta camiseta del paquete? Solo si ya estaba alistada en la tanda que todavía no sale
+ * (alistada desde el último cierre) o en un mayorista abierto. Si se alistó antes del cierre, ese paquete ya salió.
+ */
+export function hayQueSacar(e, it, config) {
+  if (!it?.alistado?.at || e?.estado !== 'Abierto') return false;
+  if (e.entregaEl) return true;
+  return !config?.inicio || new Date(it.alistado.at) >= new Date(config.inicio);
+}
+
+/** 🗑️ El empaque ya no tiene nada que mandar ni nada que sacar */
+export const empaqueVacio = (e) => !(e.items || []).some((i) => !i.anulada?.at || porSacar(i));
+
 /** 📊 Cómo va la tarjeta */
 export function resumenEmpaque(e) {
   const items = e?.items || [];
   const activos = items.filter((i) => !i.anulada?.at);
   const alistadas = activos.filter((i) => i.alistado?.at).length;
-  const porQuitar = 0; // ❌ las anuladas ya no se muestran (se sacan del empaque al anular)
+  const porQuitar = items.filter(porSacar).length; // ❌ ya estaban alistadas: hay que sacarlas del paquete
   const nuevas = activos.filter((i) => i.nueva && !i.alistado?.at).length;
   let estado = 'por_alistar';
   if (e?.estado === 'Entregado') estado = 'entregado';
@@ -211,12 +227,19 @@ export async function marcarVentaAnulada(historyId, por = '', io) {
     const id = String(historyId || '');
     if (!id) return;
     const empaques = await Empaque.find({ 'items.historyId': id });
+    const config = empaques.length ? await leerConfigEmpaque() : null;
     for (const e of empaques) {
-      const antes = e.items.length;
-      e.items = e.items.filter((it) => it.historyId !== id);
-      const n = antes - e.items.length;
+      let n = 0;
+      const ahora = new Date();
+      // ❌ Si ya estaba alistada (antes del cierre) se queda como "QUITAR DEL PAQUETE" → la tarjeta sale en Con cambios
+      e.items = e.items.filter((it) => {
+        if (it.historyId !== id || it.anulada?.at) return true;
+        n++;
+        if (hayQueSacar(e, it, config)) { it.anulada = { por, at: ahora }; return true; }
+        return false;
+      });
       if (!n) continue;
-      if (!e.items.some((it) => !it.anulada?.at)) {
+      if (empaqueVacio(e)) {
         await Empaque.deleteOne({ _id: e._id });
         emitirEmpaqueEliminado(io, e._id);
         continue;
