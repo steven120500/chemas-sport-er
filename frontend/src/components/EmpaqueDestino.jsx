@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FaBoxOpen, FaPlus, FaCalendarAlt, FaMotorcycle, FaEnvelope, FaStore, FaClock } from "react-icons/fa";
 import { API_BASE } from "../authFetch";
-import { EMPAQUE_INICIAL, diaBonito, esSinFecha, proximoJueves, ymdCR } from "../utils/empaque";
+import { APARTADOS, EMPAQUE_INICIAL, diaBonito, esSinFecha } from "../utils/empaque";
 
 const ENTREGAS = [
   { v: "mensajero", t: "Mensajero", icon: FaMotorcycle, c: "#0f2d5c" },
@@ -121,6 +121,7 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
                       <small>
                         {r.total || 0} {r.total === 1 ? "camiseta" : "camisetas"} · {r.alistadas || 0} alistadas
                         {e.entregaEl ? ` · 🗓️ mayorista, ${esSinFecha(e.entregaEl) ? "sin fecha" : `entrega ${diaBonito(e.entregaEl)}`}` : ""}
+                        {e.apartado ? ` · 🔖 Apartado ${e.apartado}` : ""}
                         {e.guia?.numero ? ` · guía ${e.guia.numero}` : ""}
                       </small>
                     </span>
@@ -141,27 +142,26 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
             <div className="ed-mayorista">
               <label className="md-switch">
                 <span className="md-switch-text">
-                  <b><FaCalendarAlt style={{ marginRight: 6, verticalAlign: -2 }} />Mayorista · entrega programada</b>
-                  <small>Junta las ventas en este empaque y se entrega el día que escojás (o sin fecha, hasta que lo pida).</small>
+                  <b><FaCalendarAlt style={{ marginRight: 6, verticalAlign: -2 }} />Mayorista</b>
+                  <small>Junta las ventas en este empaque (sin fecha) hasta que lo manden a alistar con “Empacar hoy”.</small>
                 </span>
                 <input type="checkbox" checked={Boolean(v.mayorista)}
-                  onChange={(e) => set({ mayorista: e.target.checked, entregaEl: e.target.checked ? v.entregaEl || proximoJueves() : v.entregaEl })} />
+                  onChange={(e) => set({ mayorista: e.target.checked, sinFecha: e.target.checked, apartado: e.target.checked ? v.apartado : "" })} />
                 <span className="md-track" style={{ "--on": "#7c3aed" }} />
               </label>
+              {/* 🔖 Apartado (opcional): camisetas guardadas para que no se vendan hasta que llegue el pedido */}
               {v.mayorista && (
-                <div className="md-seg" style={{ "--seg": "#7c3aed" }} role="radiogroup" aria-label="Día de entrega">
-                  <button type="button" className={`md-seg-btn ${!v.sinFecha ? "is-active" : ""}`} onClick={() => set({ sinFecha: false })}>Con fecha</button>
-                  <button type="button" className={`md-seg-btn ${v.sinFecha ? "is-active" : ""}`} onClick={() => set({ sinFecha: true })}>Sin fecha todavía</button>
+                <div className="ed-apartados" role="group" aria-label="Apartado">
+                  {APARTADOS.map((a) => (
+                    <label key={a} className={`ed-apartado ${v.apartado === a ? "is-on" : ""}`}>
+                      <input type="checkbox" checked={v.apartado === a} onChange={(e) => set({ apartado: e.target.checked ? a : "" })} />
+                      Apartado {a}
+                    </label>
+                  ))}
                 </div>
               )}
-              {v.mayorista && !v.sinFecha && (
-                <label className="md-field">
-                  <span className="md-label">Día de entrega · {diaBonito(v.entregaEl || proximoJueves())}</span>
-                  <input type="date" className="md-input" min={ymdCR()} value={v.entregaEl || proximoJueves()} onChange={(e) => set({ entregaEl: e.target.value })} />
-                </label>
-              )}
-              {v.mayorista && v.sinFecha && (
-                <small className="ed-ayuda">🗓️ Junta las ventas y sale en “Mayoristas”. Cuando lo pida, en /empaque se manda a empacar.</small>
+              {v.mayorista && (
+                <small className="ed-ayuda">🗓️ Sale en “Mayoristas”{v.apartado ? ` con la etiqueta “Apartado ${v.apartado}”` : ""}. Cuando lo pida, en /empaque tocan “Empacar hoy”.</small>
               )}
             </div>
           )}

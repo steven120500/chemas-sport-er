@@ -114,6 +114,8 @@ export function emitirEmpaqueEliminado(io, id) {
 }
 
 const ENTREGAS = ['', 'tienda', 'mensajero', 'correos'];
+// 🔖 Apartados de mayorista (etiqueta "Apartado Angie"); copia en frontend/src/utils/empaque.js
+export const APARTADOS = (process.env.EMPAQUE_APARTADOS || 'Angie,Johanna').split(',').map((s) => s.trim()).filter(Boolean);
 const PAGOS = ['', 'cancelado', 'debe'];
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 
@@ -126,6 +128,7 @@ export function datosEmpaque(body = {}) {
   if (body.pago !== undefined && PAGOS.includes(body.pago)) out.pago = body.pago;
   if (body.monto !== undefined) out.monto = Math.max(0, parseInt(String(body.monto).replace(/\D/g, ''), 10) || 0);
   if (body.nota !== undefined) out.nota = str(body.nota, 500);
+  if (body.apartado !== undefined) out.apartado = APARTADOS.find((a) => a.toLowerCase() === String(body.apartado || '').trim().toLowerCase()) || '';
   if (body.entregaEl !== undefined) out.entregaEl = /^\d{4}-\d{2}-\d{2}$/.test(String(body.entregaEl || '')) ? body.entregaEl : ''; // 🗓️ mayorista
   // (mayorista SIN FECHA = '9999-12-31': junta ventas y sale solo en Mayoristas hasta que en /empaque le ponen el día; ver SIN_FECHA en frontend/src/utils/empaque.js)
   if (out.pago && out.pago !== 'debe') out.monto = 0;

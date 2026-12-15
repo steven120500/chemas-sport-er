@@ -186,6 +186,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const [sacando, setSacando] = useState(""); // itemId esperando confirmación para sacarlo
   const [config, setConfig] = useState(null); // ⏰ { hoy, horaCierre, horaNormal, cambiadaHoy }
   const [editHora, setEditHora] = useState(null); // { hora, soloHoy } modal de la hora
+  const [cambiaEntrega, setCambiaEntrega] = useState(""); // 🚚 id del empaque al que se le está cambiando la entrega
   const [editDia, setEditDia] = useState(null); // 🗓️ { empaque, fecha } cambiar el día de entrega del mayorista
   const [verBodega, setVerBodega] = useState(""); // 🏬 "Bodega 1" | "Bodega 2": modal de lo que hay que traer
   const [dia, setDia] = useState(null); // 🗓️ día que se ve ('YYYY-MM-DD'; null = hoy, sigue al reloj)
@@ -482,7 +483,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
     const base = tab === "entregados" ? entregados : conCamisetas.filter((e) => enTab(e, tab, diaVer, hoy) && esDeQuien(e));
     const palabras = q.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/\s+/).filter(Boolean);
     const filtrados = !palabras.length ? base : base.filter((e) => {
-      const t = [`#${e.numero}`, e.cliente, e.nota, e.empacador, ...(e.items || []).flatMap((i) => [i.camiseta, i.talla, i.dorsal, i.vendedor])]
+      const t = [`#${e.numero}`, e.cliente, e.nota, e.empacador, e.apartado && `apartado ${e.apartado}`, ...(e.items || []).flatMap((i) => [i.camiseta, i.talla, i.dorsal, i.vendedor])]
         .join(" ").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
       return palabras.every((p) => t.includes(p));
     });
@@ -673,6 +674,8 @@ export default function EmpaquePage({ user, isSuperUser }) {
                           <FaCalendarAlt /> Mayorista · {esSinFecha(e.entregaEl) ? "sin fecha" : e.entregaEl === hoy ? "se entrega hoy" : e.entregaEl < hoy ? `era el ${diaBonito(e.entregaEl)}` : `entrega ${diaBonito(e.entregaEl)}`}
                         </button>
                       )}
+                      {/* 🔖 Apartado de una vendedora mayorista (camisetas guardadas hasta que llegue su pedido) */}
+                      {e.apartado && <span className="em-apartado">🔖 Apartado {e.apartado}</span>}
                       {/* 🚚 Guía / entrega (la guía se hace en /guias y se pega con 📦, o se sube el PDF que hizo otra persona) */}
                       {e.guia?.numero ? (
                         <span className="em-guia-fila">
@@ -717,6 +720,23 @@ export default function EmpaquePage({ user, isSuperUser }) {
                       ) : e.entrega ? (
                         <span className="em-entrega is-falta"><FaTruck /> {ENTREGA_TXT[e.entrega]} · falta la guía</span>
                       ) : null}
+                      {/* 🚚 Cambiar la entrega (si se escogió mal): quien mandó el empaque o el súper */}
+                      {abierto && (isSuperUser || esMio(e)) && (
+                        cambiaEntrega === e._id ? (
+                          <div className="em-cambia-entrega">
+                            {[["mensajero", "Mensajero"], ["correos", "Correos"], ["tienda", "Tienda"], ["", "Sin definir"]].map(([val, txt]) => (
+                              <button key={val || "sin"} type="button" className={`em-mini ${(e.entrega || "") === val ? "is-on" : ""}`}
+                                onClick={() => { setCambiaEntrega(""); if ((e.entrega || "") !== val) accion(() => api(`/${e._id}/entrega`, { method: "PUT", body: { entrega: val } }), `#${e.numero}: entrega cambiada a ${txt}`); }}>
+                                {txt}
+                              </button>
+                            ))}
+                            <button type="button" className="em-mini" onClick={() => setCambiaEntrega("")}>No</button>
+                            {e.guia?.numero && <small className="em-cambia-aviso">Si cambiás a otro tipo, se quita la guía {e.guia.numero} (sigue en /guias).</small>}
+                          </div>
+                        ) : (
+                          <button type="button" className="em-cambiar" onClick={() => setCambiaEntrega(e._id)}><FaPen /> Cambiar entrega</button>
+                        )
+                      )}
                       {/* 📄 Sin guía: subir el PDF que hizo otra persona */}
                       {!e.guia?.numero && e.entrega !== "tienda" && abierto && (
                         <button type="button" className="em-guia-pdf" title="Subir la guía en PDF que hizo otra persona" onClick={() => pedirPdf(e)}>

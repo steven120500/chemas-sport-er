@@ -145,7 +145,7 @@ router.get('/sugerencias', async (req, res) => {
     const q = normCliente(req.query.q || '');
     const palabras = q.split(' ').filter((p) => p.length >= 2);
     if (!palabras.length && !paraGuia) return res.json([]);
-    const todos = await Empaque.find({ estado: 'Abierto' }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, entregaEl: 1, items: 1, guia: 1, cambioAt: 1, createdAt: 1, empacador: 1 }).lean();
+    const todos = await Empaque.find({ estado: 'Abierto' }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, entregaEl: 1, apartado: 1, items: 1, guia: 1, cambioAt: 1, createdAt: 1, empacador: 1 }).lean();
     const config = await leerConfigEmpaque();
     const abiertos = paraGuia ? todos : todos.filter((e) => aceptaVentas(e, config));
     const puntuados = abiertos
@@ -269,6 +269,37 @@ router.post('/:id/empacar-hoy', async (req, res) => {
     await guardarYResponder(req, res, e);
   } catch (err) {
     enviarError(res, err, 'Error al mandar a alistar');
+  }
+});
+
+// 🚚 Cambiar cómo se entrega (si se escogió mal al vender): quien mandó el empaque (creadoPor) o el súper usuario.
+// { entrega: mensajero|correos|tienda|'' }. Si ya tenía una guía de otro tipo, la guía se quita (sigue en /guias).
+router.put('/:id/entrega', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const esDueno = sinTildes(e.creadoPor) && sinTildes(e.creadoPor) === sinTildes(req.user.name);
+    if (!req.user.isSuperUser && !esDueno) return res.status(403).json({ error: `Solo ${e.creadoPor || 'quien mandó este empaque'} o el súper usuario pueden cambiar la entrega.` });
+    const entrega = ['', 'mensajero', 'correos', 'tienda'].includes(req.body?.entrega) ? req.body.entrega : null;
+    if (entrega === null) return res.status(400).json({ error: 'Entrega no válida.' });
+    const TXT = { '': 'Sin definir', mensajero: 'Mensajero', correos: 'Correos', tienda: 'Recoge en tienda' };
+    const antes = e.entrega || '';
+    e.entrega = entrega;
+    if (e.guia?.numero) {
+      const tipoGuia = String(e.guia.tipo || '').toLowerCase();
+      if (tipoGuia === 'pdf' && (entrega === 'mensajero' || entrega === 'correos')) {
+        e.set('guia.tipo', TXT[entrega]); // 📄 guía PDF: solo cambia el tipo
+      } else if (tipoGuia !== entrega) {
+        const pdfId = e.guia.pdf?.id;
+        evento(e, `Quitó la guía ${e.guia.numero} (cambió la entrega)`, req.user.name);
+        e.guia = undefined;
+        if (pdfId) await EmpaqueGuiaPdf.deleteOne({ _id: pdfId }).catch(() => {});
+      }
+    }
+    evento(e, `Cambió la entrega: ${TXT[antes]} → ${TXT[entrega]}`, req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al cambiar la entrega');
   }
 });
 
