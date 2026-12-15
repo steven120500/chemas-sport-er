@@ -49,7 +49,7 @@ export const diaBonito = (ymd) => {
  *  Con empaqueId (uno abierto) la nota se suma a la que ya tenía. entregaEl = día de entrega del mayorista ('' = normal). */
 export function empaquePayload(v, cliente) {
   if (!v?.mandar) return null;
-  const entrega = ["mensajero", "correos", "tienda"].includes(v.entrega) ? v.entrega : undefined; // "despues" = no se toca
+  const entrega = ["mensajero", "correos", "tienda"].includes(v.entrega) ? v.entrega : v.entrega === "despues" ? "" : undefined; // "despues" = queda sin definir (la guía de /guias la define)
   const nuevo = { cliente: (cliente || "").trim(), nota: (v.nota || "").trim(), entregaEl: v.mayorista && !v.empaqueId ? SIN_FECHA : "", entrega };
   // 🗓️ Mayorista al vender: sin fecha (se manda a alistar con "Empacar hoy").
   // 🔖 Apartado Angie / Johanna: sin entrega y a alistar hoy mismo (los chiquillos lo alistan de una vez)

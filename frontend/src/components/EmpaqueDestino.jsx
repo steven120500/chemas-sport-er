@@ -19,7 +19,7 @@ const ENTREGAS = [
   { v: "despues", t: "Sin definir", icon: FaClock, c: "#71717a" },
 ];
 
-const ENTREGA_TXT = { mensajero: "Mensajero", correos: "Correos", tienda: "Recoge en tienda" };
+const ENTREGA_TXT = { mensajero: "Mensajero", correos: "Correos", tienda: "Recoge en tienda", despues: "Sin definir" };
 
 // onCliente (opcional): al escoger un empaque abierto, el nombre del cliente se llena con el del empaque
 // (si escribieron "ste" y escogen "Steven Corrales", la venta queda a nombre de Steven Corrales).
@@ -87,7 +87,8 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
     }
     const guiaYa = e.guia?.numero ? `${e.guia.tipo || "Guía"} ${e.guia.numero}` : "";
     // 🚚 Si ese empaque ya dice cómo se entrega, se toma eso y no se vuelve a preguntar
-    const entregaYa = ENTREGA_TXT[e.entrega] ? e.entrega : "";
+    //    (también "Sin definir": no hay que escogerlo en cada venta; la guía de /guias lo define al final)
+    const entregaYa = ["mensajero", "correos", "tienda"].includes(e.entrega) ? e.entrega : "despues";
     set((prev) => ({ empaqueId: e._id, guiaYa, entregaYa, entrega: entregaYa || prev.entrega || "" }));
     // 👤 El nombre de la venta queda completo, como el del empaque
     ponerNombre(String(e.cliente || "").trim());
@@ -186,7 +187,7 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
               <small className="ed-ayuda">🚚 Ese empaque ya tiene la {v.guiaYa}.</small>
             ) : v.entregaYa && v.empaqueId ? (
               <small className="ed-ayuda">
-                🚚 Ese empaque ya va por <b>{ENTREGA_TXT[v.entregaYa]}</b>.{" "}
+                🚚 {v.entregaYa === "despues" ? <>Ese empaque va con entrega <b>sin definir</b> (la guía la define).</> : <>Ese empaque ya va por <b>{ENTREGA_TXT[v.entregaYa]}</b>.</>}{" "}
                 <button type="button" className="ed-cambiar" onClick={() => set({ entregaYa: "" })}>Cambiar</button>
               </small>
             ) : (

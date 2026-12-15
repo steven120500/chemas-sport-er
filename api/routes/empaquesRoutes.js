@@ -289,7 +289,7 @@ router.put('/:id/entrega', async (req, res) => {
       const tipoGuia = String(e.guia.tipo || '').toLowerCase();
       if (tipoGuia === 'pdf' && (entrega === 'mensajero' || entrega === 'correos')) {
         e.set('guia.tipo', TXT[entrega]); // 📄 guía PDF: solo cambia el tipo
-      } else if (tipoGuia !== entrega) {
+      } else if (entrega && tipoGuia !== entrega) { // '' (sin definir) no quita la guía
         const pdfId = e.guia.pdf?.id;
         evento(e, `Quitó la guía ${e.guia.numero} (cambió la entrega)`, req.user.name);
         e.guia = undefined;
@@ -399,7 +399,7 @@ router.put('/:id/guia', async (req, res) => {
     const datos = req.body?.datos && typeof req.body.datos === 'object' ? req.body.datos : undefined;
     const camisetas = e.items.filter((i) => !i.anulada?.at).length;
     e.guia = { tipo, numero, datos, at: new Date(), por: req.user.name, camisetas };
-    if (!e.entrega || e.entrega === 'tienda') e.entrega = tipo === 'Correos' ? 'correos' : 'mensajero';
+    e.entrega = tipo === 'Correos' ? 'correos' : 'mensajero'; // 🚚 la guía define la entrega (sin definir → Correos o Mensajero)
     // Ya quedó todo en la guía: las "nuevas" dejan de serlo
     e.items.forEach((i) => { i.nueva = false; });
     evento(e, `Guía ${tipo} ${numero} (${camisetas} ${camisetas === 1 ? 'camiseta' : 'camisetas'})`, req.user.name);

@@ -185,7 +185,7 @@ export async function agregarVentasAEmpaque({ destino = {}, logs = [], por = '',
       const viejo = empaque;
       const datos = datosEmpaque(destino.nuevo || {});
       empaque = new Empaque({
-        ...datos, cliente: viejo.cliente, telefono: viejo.telefono, entrega: datos.entrega || viejo.entrega,
+        ...datos, cliente: viejo.cliente, telefono: viejo.telefono, entrega: datos.entrega !== undefined ? datos.entrega : viejo.entrega, // '' = sin definir (no hereda la del viejo)
         entregaEl: datos.entregaEl || '', numero: await siguienteNumeroEmpaque(), empacador: await siguienteEmpacador(), creadoPor: por, items: [],
       });
     }
@@ -198,9 +198,9 @@ export async function agregarVentasAEmpaque({ destino = {}, logs = [], por = '',
     // 🗓️ Si al agregar la marcan como mayorista y el empaque no tenía día, se le pone
     const dia = datosEmpaque({ entregaEl: destino.nuevo?.entregaEl }).entregaEl;
     if (dia && !empaque.entregaEl) empaque.entregaEl = dia;
-    // 🚚 Cómo se entrega (si todavía no tiene guía)
+    // 🚚 Cómo se entrega (si todavía no tiene guía). '' = sin definir: queda así hasta que le peguen la guía
     const { entrega } = datosEmpaque({ entrega: destino.nuevo?.entrega });
-    if (entrega && !empaque.guia?.numero) empaque.entrega = entrega;
+    if (entrega !== undefined && !empaque.guia?.numero) empaque.entrega = entrega;
   } else if (!empaque) {
     const datos = datosEmpaque(destino.nuevo || {});
     const cliente = datos.cliente || clienteDeVenta(nuevas[0]) || 'Cliente';
