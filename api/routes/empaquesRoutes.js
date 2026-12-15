@@ -325,6 +325,7 @@ router.post('/:id/alistar', requireEmpaque, async (req, res) => {
     if (it.anulada?.at) return res.status(409).json({ error: 'Esa venta se anuló.' });
     const listo = req.body?.listo !== false;
     it.alistado = listo ? { por: req.user.name, at: new Date() } : undefined;
+    if (listo) it.noEncontrada = undefined; // ⚠️ ya apareció
     await guardarYResponder(req, res, e);
     if (e.web?.ordenId) await alistadoEmpaqueAOrden(e, it.webIndex, req.app.get('io')); // 🌐 el mismo check en /ventas-web
   } catch (err) {
@@ -341,9 +342,36 @@ router.post('/:id/traida', requireTraida, async (req, res) => {
     if (!it) return res.status(404).json({ error: 'Esa camiseta ya no está en el empaque.' });
     const lista = req.body?.lista !== false;
     it.traida = lista ? { por: req.user.name, at: new Date() } : undefined;
+    if (lista) it.noEncontrada = undefined; // ⚠️ ya apareció
     await guardarYResponder(req, res, e);
   } catch (err) {
     enviarError(res, err, 'Error al guardar el check');
+  }
+});
+
+/* ================= ⚠️ ALERTA "NO SE ENCONTRÓ" (burbujas) =================
+   POST { itemId, alerta: true|false }: fueron a traer la camiseta y no estaba. La tarjeta y la burbuja la muestran en rojo
+   y a quien creó el empaque le sale el aviso arriba en /empaque. La ponen los de las burbujas (requireTraida); la quitan ellos
+   o quien creó el empaque (ya lo resolvió). Marcar "ya se trajo" o alistarla también la quita. */
+router.post('/:id/no-encontrada', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const it = e.items.id(req.body?.itemId);
+    if (!it) return res.status(404).json({ error: 'Esa camiseta ya no está en el empaque.' });
+    const alerta = req.body?.alerta !== false;
+    const esCreador = Boolean(e.creadoPor) && sinTildes(e.creadoPor) === sinTildes(req.user?.name);
+    if (!puedeTraerEmpaque(req.user) && !(esCreador && !alerta)) {
+      return res.status(403).json({ error: 'Solo Ulises, Johan, Jairo, Dylan o el súper usuario pueden poner la alerta.' });
+    }
+    if (alerta) {
+      it.noEncontrada = { por: req.user.name, at: new Date() };
+      it.traida = undefined;
+    } else it.noEncontrada = undefined;
+    evento(e, `${alerta ? '⚠️ No se encontró' : 'Quitó la alerta de'} ${it.camiseta}${it.talla ? ` ${it.talla}` : ''}`, req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al guardar la alerta');
   }
 });
 

@@ -305,9 +305,22 @@ export default function EmpaquePage({ user, isSuperUser }) {
     if (!puedeTraer) return toastHOT.error(SOLO_VER);
     const e = lista.find((x) => x._id === it.empaque._id) || it.empaque;
     const lista_ = !it.traida?.at;
-    reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, traida: lista_ ? { por: user?.username, at: new Date().toISOString() } : undefined } : x)) });
+    reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, traida: lista_ ? { por: user?.username, at: new Date().toISOString() } : undefined, noEncontrada: lista_ ? undefined : x.noEncontrada } : x)) });
     try {
       reemplazar(await api(`/${e._id}/traida`, { method: "POST", body: { itemId: it._id, lista: lista_ } }));
+    } catch (err) {
+      reemplazar(e);
+      toastHOT.error(err.message);
+    }
+  };
+
+  // ⚠️ Alerta "no se encontró" de las burbujas (al instante, se devuelve si falla); le avisa a quien creó el empaque
+  const alertar = async (it, alerta) => {
+    const e = lista.find((x) => x._id === it.empaque._id) || it.empaque;
+    reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, noEncontrada: alerta ? { por: user?.username, at: new Date().toISOString() } : undefined, traida: alerta ? undefined : x.traida } : x)) });
+    try {
+      reemplazar(await api(`/${e._id}/no-encontrada`, { method: "POST", body: { itemId: it._id, alerta } }));
+      if (alerta) toastHOT(`⚠️ Alerta puesta${e.creadoPor ? `: le sale a ${e.creadoPor}` : ""}`);
     } catch (err) {
       reemplazar(e);
       toastHOT.error(err.message);
@@ -333,6 +346,10 @@ export default function EmpaquePage({ user, isSuperUser }) {
     const n = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
     return Boolean(n(e?.creadoPor) && n(e.creadoPor) === n(user?.username));
   };
+  // ⚠️ Camisetas de los empaques que creó este usuario con la alerta "no se encontró" (sin alistar ni anular)
+  const misNoEncontradas = lista
+    .filter((e) => e.estado !== "Entregado" && esMio(e))
+    .flatMap((e) => (e.items || []).filter((it) => it.noEncontrada?.at && !it.alistado?.at && !it.anulada?.at && !it.sacada).map((it) => ({ e, it })));
   const hoy = ymdCR(ahora);
   const diaVer = dia && dia !== hoy ? dia : hoy;
   const esHoy = diaVer === hoy;
@@ -622,6 +639,22 @@ export default function EmpaquePage({ user, isSuperUser }) {
           </div>
         )}
 
+        {/* ⚠️ Camisetas de mis empaques que no se encontraron (alerta de las burbujas) */}
+        {misNoEncontradas.length > 0 && (
+          <div className="em-alerta is-noencontrada">
+            <FaExclamationTriangle />
+            <span>
+              <b>{misNoEncontradas.length === 1 ? "1 camiseta de tus empaques no se encontró" : `${misNoEncontradas.length} camisetas de tus empaques no se encontraron`}:</b>
+              {misNoEncontradas.map(({ e, it }) => (
+                <span key={`${e._id}-${it._id}`} className="em-noenc-fila">
+                  #{e.numero} · {e.cliente} — {it.camiseta}{it.talla ? ` (${it.talla})` : ""}{it.ubicacion ? ` · ${it.ubicacion}` : ""}{it.noEncontrada?.por ? ` · avisó ${it.noEncontrada.por}` : ""}
+                  <button type="button" className="em-mini" onClick={() => alertar({ ...it, empaque: e }, false)}>Ya lo resolví</button>
+                </span>
+              ))}
+            </span>
+          </div>
+        )}
+
         {conteos.cambios > 0 && tab !== "cambios" && (
           <button type="button" className="em-alerta" onClick={() => setTab("cambios")}>
             <FaExclamationTriangle /> {conteos.cambios === 1 ? "1 empaque cambió" : `${conteos.cambios} empaques cambiaron`} después de empezar a alistarlos (camisetas nuevas o que hay que sacar). Ver
@@ -801,6 +834,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                             </small>
                             {it.atrasada && <em className="em-tag is-atrasada">ATRASADA · entró {fechaHora(it.agregadoAt)}</em>}
                             {it.nueva && !it.alistado?.at && !anulada && <em className="em-tag is-nueva">NUEVA · {fechaHora(it.agregadoAt)}{it.vendedor ? ` · ${it.vendedor}` : ""}</em>}
+                            {it.noEncontrada?.at && !it.alistado?.at && !anulada && <em className="em-tag is-noenc">⚠️ NO SE ENCONTRÓ · {it.noEncontrada.por || ""} · {fechaHora(it.noEncontrada.at)}</em>}
                             {quitar && <em className="em-tag is-quitar">QUITAR DEL PAQUETE · {it.sacada ? "la sacaron del pedido" : "venta anulada"}</em>}
                             {anulada && !quitar && <em className="em-tag is-gris">Venta anulada{it.quitada?.at ? " · ya se sacó" : ""}</em>}
                             {it.alistado?.at && !anulada && <small className="em-ok">✓ {it.alistado.por || "Alistada"} · {fechaHora(it.alistado.at)}</small>}
@@ -930,7 +964,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
             : `No hay nada pendiente de ${verBodega}.`}>
           <ul className="em-b2-lista">
             {traerDe[verBodega].map((it) => (
-              <li key={`${it.empaque._id}-${it._id}`} className={it.traida?.at ? "is-traida" : ""}>
+              <li key={`${it.empaque._id}-${it._id}`} className={it.noEncontrada?.at ? "is-noencontrada" : it.traida?.at ? "is-traida" : ""}>
                 {it.imagen ? (
                   <button type="button" className="em-thumb is-zoom" title="Ver foto grande"
                     onClick={() => setFotoGrande({ src: cldGrande(it.imagen), titulo: `${it.camiseta}${it.talla ? ` · Talla ${it.talla}` : ""}` })}>
@@ -944,7 +978,12 @@ export default function EmpaquePage({ user, isSuperUser }) {
                   {it.empaque.creadoPor && <small className="em-b2-creado">Creado por {it.empaque.creadoPor}</small>}
                   {it.empaque.entregaEl && <small className="em-b2-mayorista">🗓️ Mayorista · {esSinFecha(it.empaque.entregaEl) ? "sin fecha" : it.empaque.entregaEl === hoy ? "se entrega hoy" : `entrega ${diaBonito(it.empaque.entregaEl)}`}</small>}
                   {it.traida?.at && <small className="em-b2-traida">✓ Ya se trajo{it.traida.por ? ` · ${it.traida.por}` : ""}</small>}
+                  {it.noEncontrada?.at && <small className="em-b2-noenc">⚠️ No se encontró{it.noEncontrada.por ? ` · ${it.noEncontrada.por}` : ""}{it.empaque.creadoPor ? ` · avisado a ${it.empaque.creadoPor}` : ""}</small>}
                 </span>
+                <button type="button" className={`em-b2-alerta ${it.noEncontrada?.at ? "is-on" : ""}`} onClick={() => alertar(it, !it.noEncontrada?.at)} disabled={!puedeTraer}
+                  title={it.noEncontrada?.at ? "Quitar la alerta" : "No se encontró (avisar a quien creó el empaque)"} aria-pressed={!!it.noEncontrada?.at}>
+                  <FaExclamationTriangle />
+                </button>
                 <button type="button" className={`em-b2-check ${it.traida?.at ? "is-on" : ""}`} onClick={() => traer(it)} disabled={!puedeTraer}
                   title={it.traida?.at ? "Quitar \"ya se trajo\"" : "Ya se trajo"} aria-pressed={!!it.traida?.at}>
                   <FaCheck />
