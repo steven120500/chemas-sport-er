@@ -18,7 +18,7 @@ import { toast as toastHOT } from "react-hot-toast";
 import {
   FaBoxOpen, FaSearch, FaSyncAlt, FaCheck, FaRegCopy,
   FaExclamationTriangle, FaPen, FaTrashAlt, FaTimes, FaChevronLeft, FaChevronRight, FaClock, FaLock, FaWarehouse, FaCalendarAlt,
-  FaUserCheck, FaTruck, FaStore, FaPrint, FaEnvelope, FaFilePdf, FaEye,
+  FaUserCheck, FaTruck, FaStore, FaPrint, FaEnvelope, FaFilePdf, FaEye, FaUndo,
 } from "react-icons/fa";
 import { API_BASE, getToken } from "../authFetch";
 import { cldThumb } from "../cart/useCart";
@@ -866,8 +866,15 @@ export default function EmpaquePage({ user, isSuperUser }) {
                           También lo puede hacer quien lo mandó (creadoPor), aunque no edite empaques. */}
                       {e.entregaEl > hoy && abierto && (puedeEditar || esMio(e)) && (
                         <button type="button" className="em-btn is-empacar"
-                          onClick={() => accion(() => api(`/${e._id}/empacar-hoy`, { method: "POST" }), `#${e.numero} mandado a alistar hoy`)}>
-                          <FaBoxOpen /> Empacar hoy
+                          onClick={() => accion(() => api(`/${e._id}/empacar-hoy`, { method: "POST" }), `#${e.numero} se entrega hoy`)}>
+                          <FaBoxOpen /> Se entrega hoy
+                        </button>
+                      )}
+                      {/* ↩️ Se tocó "Se entrega hoy" por error (o al final no sale hoy): vuelve al día que tenía, o queda sin fecha */}
+                      {e.entregaEl && e.entregaEl <= hoy && abierto && (puedeEditar || esMio(e)) && (
+                        <button type="button" className="em-btn is-no-hoy"
+                          onClick={() => accion(() => api(`/${e._id}/no-empacar-hoy`, { method: "POST" }), `#${e.numero} ya no se entrega hoy`)}>
+                          <FaUndo /> Ya no se entrega hoy
                         </button>
                       )}
                       {e.entregaEl && abierto && puedeEditar && (
@@ -1023,7 +1030,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
             </label>
           )}
           <p className="md-hint">{editDia.sinFecha
-            ? "Sigue juntando ventas y sale solo en “Mayoristas”. Cuando lo pida, tocá “Empacar hoy” en la tarjeta."
+            ? "Sigue juntando ventas y sale solo en “Mayoristas”. Cuando lo pida, tocá “Se entrega hoy” en la tarjeta."
             : "Hasta ese día sale solo en “Mayoristas”. Ese día entra también a “Por alistar” y le aplica la hora de cierre."}</p>
         </ModalShell>
       )}

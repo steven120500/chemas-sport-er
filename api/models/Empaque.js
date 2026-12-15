@@ -44,6 +44,7 @@ const empaqueSchema = new mongoose.Schema(
     nota:        { type: String, default: '' },
     // 🗓️ Mayorista: acumula ventas toda la semana y se entrega el día escogido ('YYYY-MM-DD'; '' = empaque normal del día)
     entregaEl:   { type: String, default: '' },
+    entregaAntes: { type: String, default: '' }, // 📦 el día que tenía antes de "Se entrega hoy" (para "Ya no se entrega hoy")
     // 🔖 Apartado de una vendedora mayorista (EMPAQUE_APARTADOS, por defecto Angie / Johanna): camisetas guardadas hasta que llegue su pedido
     apartado:    { type: String, default: '' },
     // 🧑‍🔧 Empacador a cargo (uno de EMPAQUE_EMPACADORES, por defecto Ulises / Johan; '' = sin asignar)

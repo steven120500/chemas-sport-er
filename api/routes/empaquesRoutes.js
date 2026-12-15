@@ -260,6 +260,7 @@ router.put('/:id', requireEmpaque, async (req, res) => {
     const datos = datosEmpaque(req.body);
     if (datos.cliente === '') return res.status(400).json({ error: 'El cliente no puede quedar vacío.' });
     Object.assign(e, datos);
+    if (datos.entregaEl !== undefined) e.entregaAntes = ''; // 🗓️ le pusieron el día a mano: "Ya no se entrega hoy" lo deja sin fecha
     evento(e, 'Editó los datos del empaque', req.user.name);
     await guardarYResponder(req, res, e);
   } catch (err) {
@@ -276,11 +277,31 @@ router.post('/:id/empacar-hoy', async (req, res) => {
     if (!puedeEditarEmpaque(req.user) && !esDueno) return res.status(403).json({ error: 'Solo quien mandó este mayorista o los de Empaque lo pueden mandar a alistar.' });
     const hoy = ymdCR(new Date());
     if (e.estado !== 'Abierto' || !e.entregaEl || e.entregaEl <= hoy) return res.status(409).json({ error: 'Este empaque ya está para hoy.' });
+    e.entregaAntes = e.entregaEl; // 👈 para poder devolverlo con "Ya no se entrega hoy"
     e.entregaEl = hoy;
-    evento(e, 'Lo mandó a alistar hoy', req.user.name);
+    evento(e, 'Se entrega hoy (lo mandó a alistar hoy)', req.user.name);
     await guardarYResponder(req, res, e);
   } catch (err) {
     enviarError(res, err, 'Error al mandar a alistar');
+  }
+});
+
+// ↩️ "Ya no se entrega hoy": el mayorista vuelve al día que tenía antes de "Se entrega hoy" (si ese día ya pasó o no tenía, queda sin fecha)
+// y sale de Por alistar de hoy; sigue en Mayoristas. Mismos permisos que empacar-hoy. Los checks de alistado se quedan como estaban.
+router.post('/:id/no-empacar-hoy', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const esDueno = sinTildes(e.creadoPor) && sinTildes(e.creadoPor) === sinTildes(req.user.name);
+    if (!puedeEditarEmpaque(req.user) && !esDueno) return res.status(403).json({ error: 'Solo quien mandó este mayorista o los de Empaque lo pueden cambiar.' });
+    const hoy = ymdCR(new Date());
+    if (e.estado !== 'Abierto' || !e.entregaEl || e.entregaEl > hoy) return res.status(409).json({ error: 'Este mayorista no está para hoy.' });
+    e.entregaEl = e.entregaAntes && e.entregaAntes > hoy ? e.entregaAntes : '9999-12-31';
+    e.entregaAntes = '';
+    evento(e, `Ya no se entrega hoy (${e.entregaEl === '9999-12-31' ? 'queda sin fecha' : `vuelve al ${e.entregaEl}`})`, req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al cambiar el día');
   }
 });
 
