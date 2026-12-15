@@ -67,9 +67,9 @@ export function puedeEditarEmpaque(user) {
   return EMPAQUE_USUARIOS.includes(sinTildes(user.username || user.name));
 }
 
-/** 🏬 ¿Puede tocar el check "ya se trajo" de las burbujas? Los de Empaque + Jairo y Dylan
+/** 🏬 ¿Puede tocar el check "ya se trajo" de las burbujas? Los de Empaque + Jairo, Dylan y Tienda
  *  (copia de EMPAQUE_TRAIDA_USUARIOS; la config trae puedeTraer). */
-export const EMPAQUE_TRAIDA_USUARIOS = ["jairo", "dylan"];
+export const EMPAQUE_TRAIDA_USUARIOS = ["jairo", "dylan", "tienda"]; // 👈 Jairo entra con el usuario Tienda
 export function puedeTraerEmpaque(user) {
   if (puedeEditarEmpaque(user)) return true;
   if (!user) return false;

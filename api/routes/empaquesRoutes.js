@@ -65,11 +65,11 @@ export function puedeEditarEmpaque(user) {
   return lista.includes(sinTildes(user.name));
 }
 // 🏬 El check "ya se trajo" de las burbujas (Bodega 1 / Bodega 2 / Tienda) lo pueden tocar además los de
-// EMPAQUE_TRAIDA_USUARIOS (por defecto Jairo y Dylan), aunque EMPAQUE_USUARIOS no los traiga.
+// EMPAQUE_TRAIDA_USUARIOS (por defecto Jairo, Dylan y el usuario Tienda, que es el que usa Jairo), aunque EMPAQUE_USUARIOS no los traiga.
 export function puedeTraerEmpaque(user) {
   if (puedeEditarEmpaque(user)) return true;
   if (!user?.id) return false;
-  const lista = (process.env.EMPAQUE_TRAIDA_USUARIOS || 'jairo,dylan').split(',').map(sinTildes).filter(Boolean);
+  const lista = (process.env.EMPAQUE_TRAIDA_USUARIOS || 'jairo,dylan,tienda').split(',').map(sinTildes).filter(Boolean);
   const nombre = sinTildes(user.name);
   return lista.includes(nombre) || lista.includes(nombre.split(/\s+/)[0]);
 }
