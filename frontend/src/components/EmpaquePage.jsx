@@ -360,6 +360,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const diaCierre = cierreDesde(diaVer);
   const horaAyer = horaDe(diaAnterior);
   const desde = useMemo(() => corteDelDia(diaAnterior, horaAyer), [diaAnterior, horaAyer]);
+  const inicioHoy = useMemo(() => corteDelDia(hoy, "00:00"), [hoy]); // 🌅 medianoche de hoy (CR)
   const hasta = useMemo(() => (esHoy && hoyCierra ? corte : corteDelDia(diaCierre, horaDe(diaCierre))), [esHoy, hoyCierra, corte, diaCierre, horaDe]);
   const diaCerrado = ahora >= hasta;
   const nombreAnterior = diaAnterior === ymdMas(diaVer, -1) ? (esHoy ? "de ayer" : `del ${diaBonito(diaAnterior)}`) : `del ${diaBonito(diaAnterior)}`;
@@ -391,6 +392,8 @@ export default function EmpaquePage({ user, isSuperUser }) {
       activos(e).forEach((i) => {
         const at = new Date(i.agregadoAt);
         if (at >= hasta) { despues++; return; } // entró después del cierre: sale al día siguiente
+        // 🧹 Viendo hoy: lo que ya se alistó en días anteriores (ayer después del cierre, etc.) ya no se muestra (salvo que haya que sacarlo)
+        if (esHoy && i.alistado?.at && new Date(i.alistado.at) < inicioHoy && !porSacar(i)) return;
         if (at < desde) {
           // atrasada (solo hoy): sigue saliendo mientras no se aliste (y el resto del día si se alistó hoy)
           if (esHoy && (!i.alistado?.at || new Date(i.alistado.at) >= desde)) items.push({ ...i, atrasada: true });
@@ -401,7 +404,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
       if (items.length) out.push({ ...e, items, resumen: { ...e.resumen, ...resumenDe(items) } });
     });
     return { conCamisetas: out, despues };
-  }, [lista, desde, hasta, esHoy, diaVer, horaDe, cierreDesde, ahora]);
+  }, [lista, desde, hasta, esHoy, inicioHoy, diaVer, horaDe, cierreDesde, ahora]);
 
   // 🧑‍🔧 Empacadores (vienen de la config). Todos ven todo; arranca en "Todos".
   const empacadores = useMemo(() => config?.empacadores || ["Ulises", "Johan"], [config?.empacadores]);
