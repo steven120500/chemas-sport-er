@@ -3,7 +3,7 @@
 // check "ya la alisté" por camiseta, guía (Mensajero o Correos) y estado. Se actualiza en vivo (socket empaqueActualizado).
 // Si agregan una camiseta a un empaque que ya se estaba alistando, entra como NUEVA y la tarjeta vuelve a "Alistando";
 // si anulan la venta, queda tachada con QUITAR. Si la guía se hizo con otra cantidad de camisetas, avisa para revisar el monto.
-// 🗓️ Selector de día: cada día va del cierre del día anterior al cierre de ese día (lo de hoy además trae las ATRASADAS).
+// 🗓️ Selector de día: cada día va del cierre del día anterior al cierre de ese día (lo de antes del cierre anterior ya no sale).
 // 🧑‍🔧 Cada empaque nuevo se reparte solo por turnos (uno para Ulises, uno para Johan: EMPAQUE_EMPACADORES); todos ven todo
 //    y arriba se filtra Todos / Ulises / Johan. En la tarjeta se puede pasar al otro.
 // 📋 Las tarjetas van en orden de número (el más viejo primero), así no saltan cuando algo cambia.
@@ -366,7 +366,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const nombreAnterior = diaAnterior === ymdMas(diaVer, -1) ? (esHoy ? "de ayer" : `del ${diaBonito(diaAnterior)}`) : `del ${diaBonito(diaAnterior)}`;
 
   // 📦 Lo del día va del cierre del día anterior al cierre de ese día (hoy antes del cierre, hasta ahora). Sin anuladas.
-  //    Hoy, lo de días anteriores: si no se alistó (o se alistó hoy) sale como ATRASADA; si se alistó antes, ya no se muestra.
+  //    Hoy, lo que entró antes del cierre anterior ya no se muestra (solo lo que hay que sacar del paquete).
   //    Otro día: solo lo que entró en esa tanda (alistado o no). Empaque sin nada que mostrar no sale.
   const { conCamisetas, despues } = useMemo(() => {
     let despues = 0;
@@ -395,8 +395,9 @@ export default function EmpaquePage({ user, isSuperUser }) {
         // 🧹 Viendo hoy: lo que ya se alistó en días anteriores (ayer después del cierre, etc.) ya no se muestra (salvo que haya que sacarlo)
         if (esHoy && i.alistado?.at && new Date(i.alistado.at) < inicioHoy && !porSacar(i)) return;
         if (at < desde) {
-          // atrasada (solo hoy): sigue saliendo mientras no se aliste (y el resto del día si se alistó hoy)
-          if (esHoy && (!i.alistado?.at || new Date(i.alistado.at) >= desde)) items.push({ ...i, atrasada: true });
+          // ✂️ Lo que entró antes del cierre anterior ya no sale (pedido del dueño: hoy solo lo de después del cierre de ayer),
+          //    salvo que haya que sacarlo del paquete
+          if (esHoy && porSacar(i)) items.push({ ...i, atrasada: true });
           return;
         }
         items.push(i);
