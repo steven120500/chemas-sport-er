@@ -941,6 +941,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                   <strong>{it.camiseta}</strong>
                   <small>{[it.talla && `Talla ${it.talla}`, it.dorsal && `👕 ${it.dorsal}`].filter(Boolean).join(" · ")}</small>
                   <small className="em-b2-cliente">#{it.empaque.numero} · {it.empaque.cliente}{it.empaque.empacador ? ` · ${it.empaque.empacador}` : ""}</small>
+                  {it.empaque.creadoPor && <small className="em-b2-creado">Creado por {it.empaque.creadoPor}</small>}
                   {it.empaque.entregaEl && <small className="em-b2-mayorista">🗓️ Mayorista · {esSinFecha(it.empaque.entregaEl) ? "sin fecha" : it.empaque.entregaEl === hoy ? "se entrega hoy" : `entrega ${diaBonito(it.empaque.entregaEl)}`}</small>}
                   {it.traida?.at && <small className="em-b2-traida">✓ Ya se trajo{it.traida.por ? ` · ${it.traida.por}` : ""}</small>}
                 </span>
