@@ -129,7 +129,7 @@ router.get('/', async (req, res) => {
     const q = normCliente(req.query.q || '');
     let lista = await Empaque.find(filtro, { eventos: 0 })
       .sort(vista === 'Entregado' ? { 'entregado.at': -1 } : { cambioAt: -1 })
-      .limit(vista === 'Entregado' ? 150 : 500)
+      .limit(vista === 'Entregado' ? 150 : 1500)
       .lean();
     if (q) {
       const palabras = q.split(' ');

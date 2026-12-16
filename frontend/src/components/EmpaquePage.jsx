@@ -531,16 +531,30 @@ export default function EmpaquePage({ user, isSuperUser }) {
   }, [conCamisetas, diaVer, hoy, esDeQuien]);
 
   // 📋 Siempre en orden de número (el más viejo primero); mayoristas por día de entrega
+  const palabrasQ = useMemo(() => q.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/\s+/).filter(Boolean), [q]);
+  const buscandoTodo = palabrasQ.length > 0;
   const visibles = useMemo(() => {
-    const base = tab === "entregados" ? entregados : conCamisetas.filter((e) => enTab(e, tab, diaVer, hoy) && esDeQuien(e));
-    const palabras = q.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/\s+/).filter(Boolean);
+    const palabras = palabrasQ;
+    // 🔎 Con algo escrito se busca en TODOS los empaques (cualquier día y cualquier pestaña, también los entregados que ya
+    //    se cargaron), con todas sus camisetas; los filtros de arriba (empleado × empacador × entrega) sí se respetan.
+    const todos = () => {
+      const vistos = new Set();
+      return [...lista, ...entregados]
+        .filter((e) => (vistos.has(e._id) ? false : vistos.add(e._id)))
+        .map((e) => {
+          const items = activos(e);
+          return { ...e, items, resumen: { ...e.resumen, ...resumenDe(items) } };
+        })
+        .filter((e) => e.items.length && esDeQuien(e));
+    };
+    const base = palabras.length ? todos() : tab === "entregados" ? entregados : conCamisetas.filter((e) => enTab(e, tab, diaVer, hoy) && esDeQuien(e));
     const filtrados = !palabras.length ? base : base.filter((e) => {
       const t = [`#${e.numero}`, e.cliente, e.nota, e.empacador, e.apartado && `apartado ${e.apartado}`, ...(e.items || []).flatMap((i) => [i.camiseta, i.talla, i.dorsal, i.vendedor])]
         .join(" ").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
       return palabras.every((p) => t.includes(p));
     });
-    return [...filtrados].sort((a, b) => (tab === "mayoristas" ? String(a.entregaEl).localeCompare(String(b.entregaEl)) : 0) || (a.numero || 0) - (b.numero || 0));
-  }, [tab, conCamisetas, entregados, q, diaVer, hoy, esDeQuien]);
+    return [...filtrados].sort((a, b) => (tab === "mayoristas" && !palabras.length ? String(a.entregaEl).localeCompare(String(b.entregaEl)) : 0) || (a.numero || 0) - (b.numero || 0));
+  }, [tab, lista, conCamisetas, entregados, palabrasQ, diaVer, hoy, esDeQuien]);
 
   // ⎋ Escape cierra la foto grande
   useEffect(() => {
@@ -708,6 +722,9 @@ export default function EmpaquePage({ user, isSuperUser }) {
             {q && <button type="button" onClick={() => setQ("")} aria-label="Limpiar"><FaTimes /></button>}
           </div>
           {/* 📱 En celular las pestañas son una barra flotante abajo (como en Pedidos) */}
+          {buscandoTodo && (
+            <p className="em-busca-todo">🔎 Buscando en <b>todos los días y todas las pestañas</b>{via !== "todas" || quien !== "todos" || creador !== "todos" ? " (con los filtros de arriba)" : ""} · {visibles.length} {visibles.length === 1 ? "empaque" : "empaques"}</p>
+          )}
           <div className="em-tabs" role="tablist">
             {TABS.map((t) => (
               <button key={t.v} type="button" role="tab" aria-selected={tab === t.v} style={{ "--c": t.c }}

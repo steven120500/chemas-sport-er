@@ -19,7 +19,7 @@ export async function siguienteEmpacador() {
   return lista[(c.seq - 1) % lista.length];
 }
 
-const RETENCION_DIAS = Math.max(1, parseInt(process.env.EMPAQUES_RETENCION_DIAS, 10) || 30);
+const RETENCION_DIAS = Math.max(1, parseInt(process.env.EMPAQUES_RETENCION_DIAS, 10) || 10);
 
 const textoDetalles = (log) => {
   const d = log?.details;
@@ -265,15 +265,36 @@ export async function marcarVentaAnulada(historyId, por = '', io) {
   }
 }
 
-/** 🧹 Borra los empaques entregados hace más de EMPAQUES_RETENCION_DIAS (30) */
+/** 🧹 Limpieza (cada 12 h) — EMPAQUES_RETENCION_DIAS (10):
+ *  - Entregados (mayoristas) de hace más de 10 días.
+ *  - Empaques normales ya terminados (no mayorista ni apartado, todo alistado, nada por sacar ni "no se encontró")
+ *    cuyo último movimiento (entró o se alistó una camiseta) fue hace más de 10 días. Nadie los marca "Entregado"
+ *    desde que se quitó "Enviado", así que antes se quedaban abiertos para siempre y /empaque los cargaba todos.
+ *  Lo que tiene algo pendiente no se borra. La venta sigue en /history, la guía en /guias y la orden en /ventas-web. */
 export async function limpiarEmpaques() {
   const limite = new Date(Date.now() - RETENCION_DIAS * 86400000);
   const r = await Empaque.deleteMany({ estado: 'Entregado', 'entregado.at': { $lt: limite } });
   if (r.deletedCount) console.log(`📦 Empaques entregados borrados (más de ${RETENCION_DIAS} días): ${r.deletedCount}`);
+
+  const viejos = await Empaque.find(
+    { estado: 'Abierto', entregaEl: { $in: ['', null] }, apartado: { $in: ['', null] }, cambioAt: { $lt: limite } },
+    { items: 1, cambioAt: 1 }
+  ).lean();
+  const terminados = viejos.filter((e) => {
+    const items = e.items || [];
+    const activas = items.filter((i) => !i.anulada?.at);
+    if (!activas.length || items.some(porSacar)) return false;
+    if (!activas.every((i) => i.alistado?.at && !i.noEncontrada?.at)) return false;
+    const ultimo = Math.max(new Date(e.cambioAt || 0).getTime(), ...items.flatMap((i) => [i.agregadoAt, i.alistado?.at].filter(Boolean).map((d) => new Date(d).getTime())));
+    return ultimo < limite.getTime();
+  }).map((e) => e._id);
+  if (terminados.length) {
+    const r2 = await Empaque.deleteMany({ _id: { $in: terminados } });
+    console.log(`📦 Empaques terminados borrados (todo alistado, más de ${RETENCION_DIAS} días): ${r2.deletedCount}`);
+  }
   await limpiarGuiasPdf();
 }
 
-/** 📄 Borra los PDF de guía externa que ya ningún empaque usa (empaque borrado, guía quitada o reemplazada) */
 export async function limpiarGuiasPdf() {
   const pdfs = await EmpaqueGuiaPdf.find({ createdAt: { $lt: new Date(Date.now() - 3600000) } }, { _id: 1 }).lean();
   if (!pdfs.length) return;
