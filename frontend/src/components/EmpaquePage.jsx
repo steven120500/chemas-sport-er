@@ -411,6 +411,9 @@ export default function EmpaquePage({ user, isSuperUser }) {
         const corteSuyo = corteDelDia(diaSuyo, horaDe(diaSuyo));
         activos(e).forEach((i) => {
           if (ahora >= corteSuyo && new Date(i.agregadoAt) >= corteSuyo) { if (e.entregaEl === diaVer) despues++; return; }
+          // 🚚 Su día ya pasó (p. ej. "Se entrega hoy" ayer): lo que se alistó antes de hoy ya se entregó y no vuelve
+          //    a salir (salvo que haya que sacarlo del paquete). Lo que quedó sin alistar sí sigue saliendo.
+          if (esHoy && e.entregaEl < hoy && i.alistado?.at && new Date(i.alistado.at) < inicioHoy && !porSacar(i)) return;
           items.push(i);
         });
         if (items.length) out.push({ ...e, items, resumen: { ...e.resumen, ...resumenDe(items) } });
@@ -432,7 +435,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
       if (items.length) out.push({ ...e, items, resumen: { ...e.resumen, ...resumenDe(items) } });
     });
     return { conCamisetas: out, despues };
-  }, [lista, desde, hasta, esHoy, inicioHoy, diaVer, horaDe, cierreDesde, ahora]);
+  }, [lista, desde, hasta, esHoy, inicioHoy, hoy, diaVer, horaDe, cierreDesde, ahora]);
 
   // 🧑‍🔧 Empacadores (vienen de la config). Todos ven todo; arranca en "Todos".
   const empacadores = useMemo(() => config?.empacadores || ["Ulises", "Johan"], [config?.empacadores]);
