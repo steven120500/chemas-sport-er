@@ -53,6 +53,13 @@ const enTab = (e, tab, dia, hoy) => {
 };
 
 const fechaHora = (d) => (d ? new Date(d).toLocaleString("es-CR", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit" }) : "");
+// 🕒 Hora en que la camiseta entró al empaque: "2:15 p. m." si fue hoy, "15 dic 2:15 p. m." si no
+const horaAgregada = (d, hoy) => {
+  const f = new Date(d);
+  const ymd = f.toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
+  const hora = f.toLocaleTimeString("es-CR", { hour: "numeric", minute: "2-digit", timeZone: "America/Costa_Rica" });
+  return ymd === hoy ? hora : `${f.toLocaleDateString("es-CR", { day: "numeric", month: "short", timeZone: "America/Costa_Rica" })} ${hora}`;
+};
 // 🔍 Foto grande (Cloudinary con ancho fijo, nunca la original)
 const cldGrande = (url) => (url && url.includes("res.cloudinary.com") ? url.replace(/\/upload\/(?!.*(f_auto|q_auto|w_|h_))/, "/upload/f_auto,q_auto:eco,c_limit,w_1000/") : url);
 const tieneCambios = (e) => e.resumen?.nuevas > 0 || e.resumen?.porQuitar > 0;
@@ -191,6 +198,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const [verBodega, setVerBodega] = useState(""); // 🏬 "Bodega 1" | "Bodega 2": modal de lo que hay que traer
   const [dia, setDia] = useState(null); // 🗓️ día que se ve ('YYYY-MM-DD'; null = hoy, sigue al reloj)
   const [via, setVia] = useState("todas"); // 🚚 filtro de entrega: "todas" | "mensajero" | "correos" | "tienda" | "sin"
+  const [creador, setCreador] = useState("todos"); // 🙋 filtro por empleado que creó el empaque (creadoPor)
   const [quien, setQuien] = useState("todos"); // 🧑‍🔧 filtro de empacador: "todos" | nombre | "sin" (empaques viejos sin asignar)
   const [ahora, setAhora] = useState(() => new Date());
   const inputPdf = useRef(null); // 📄 input escondido para subir la guía en PDF
@@ -433,8 +441,26 @@ export default function EmpaquePage({ user, isSuperUser }) {
   // 🚚 Por entrega: la guía manda (Mensajero / Correos); si no tiene, lo que escogieron al vender
   const esDeVia = useCallback((e, f = via) => (f === "todas" ? true : viaDe(e) === f), [via]);
   // 🔎 Los dos filtros juntos (empacador × entrega): todas las vistas
-  const esDeQuien = useCallback((e) => esDelEmpacador(e) && esDeVia(e), [esDelEmpacador, esDeVia]);
-  const delDiaVer = useMemo(() => conCamisetas.filter((e) => delDia(e, diaVer, hoy)), [conCamisetas, diaVer, hoy]);
+  // 🙋 Por empleado que creó el empaque ("todos" | nombre | "sin" = sin creador)
+  const esDelCreador = useCallback((e) => (creador === "todos" ? true : creador === "sin" ? !e.creadoPor : sinTildes(e.creadoPor) === sinTildes(creador)), [creador]);
+  // 🔎 Los tres filtros juntos (empleado × empacador × entrega): todas las vistas
+  const esDeQuien = useCallback((e) => esDelCreador(e) && esDelEmpacador(e) && esDeVia(e), [esDelCreador, esDelEmpacador, esDeVia]);
+  const delDiaTodos = useMemo(() => conCamisetas.filter((e) => delDia(e, diaVer, hoy)), [conCamisetas, diaVer, hoy]);
+  // 🙋 Empleados que crearon empaques del día (para el select), con cuántos (según empacador × entrega)
+  const creadores = useMemo(() => {
+    const c = new Map();
+    let sin = 0;
+    delDiaTodos.filter((e) => esDelEmpacador(e) && esDeVia(e)).forEach((e) => {
+      if (!e.creadoPor) { sin++; return; }
+      const k = sinTildes(e.creadoPor);
+      const x = c.get(k) || { nombre: e.creadoPor, n: 0 };
+      x.n++; c.set(k, x);
+    });
+    const out = [...c.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+    if (creador !== "todos" && creador !== "sin" && !c.has(sinTildes(creador))) out.push({ nombre: creador, n: 0 });
+    return { lista: out, sin };
+  }, [delDiaTodos, esDelEmpacador, esDeVia, creador]);
+  const delDiaVer = useMemo(() => delDiaTodos.filter(esDelCreador), [delDiaTodos, esDelCreador]);
   const conteoVia = useMemo(() => {
     const c = { todas: 0, mensajero: 0, correos: 0, tienda: 0, sin: 0 };
     delDiaVer.filter((e) => esDelEmpacador(e)).forEach((e) => { c.todas++; c[viaDe(e)]++; });
@@ -577,6 +603,17 @@ export default function EmpaquePage({ user, isSuperUser }) {
             </button>
           ))}
         </div>
+
+        {/* 🙋 EMPLEADO que creó el empaque (se combina con empacador y entrega) */}
+        <label className={`em-creador ${creador !== "todos" ? "is-on" : ""}`}>
+          <FaUserCheck />
+          <span>Creado por</span>
+          <select value={creador} onChange={(ev) => setCreador(ev.target.value)} aria-label="Filtrar por empleado que creó el empaque">
+            <option value="todos">Todos los empleados</option>
+            {creadores.lista.map((c) => <option key={c.nombre} value={c.nombre}>{c.nombre} ({c.n})</option>)}
+            {(creadores.sin > 0 || creador === "sin") && <option value="sin">Sin nombre ({creadores.sin})</option>}
+          </select>
+        </label>
 
         {/* 🚚 ENTREGA (se combina con el empacador) */}
         <div className="em-quien is-via" role="tablist" aria-label="Entrega">
@@ -967,7 +1004,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
       {verBodega && (
         <ModalShell size="sm" onClose={() => setVerBodega("")} icon={verBodega === "Tienda" ? FaStore : FaWarehouse} eyebrow={`Empaque · ${esHoy ? "hoy" : diaBonito(diaVer)}`} title={`Traer de ${verBodega}`}
           subtitle={traerDe[verBodega].length
-            ? `${traerDe[verBodega].length} ${traerDe[verBodega].length === 1 ? "camiseta" : "camisetas"} sin alistar · ${faltanTraer(verBodega) ? `faltan traer ${faltanTraer(verBodega)}` : "ya se trajo todo"}${diaCerrado ? " (antes del cierre)" : ""}${filtroQuien !== "todos" ? ` · ${filtroQuien === "sin" ? "sin asignar" : filtroQuien}` : ""}${via !== "todas" ? ` · ${VIAS.find((o) => o.v === via)?.t}` : ""}`
+            ? `${traerDe[verBodega].length} ${traerDe[verBodega].length === 1 ? "camiseta" : "camisetas"} sin alistar · ${faltanTraer(verBodega) ? `faltan traer ${faltanTraer(verBodega)}` : "ya se trajo todo"}${diaCerrado ? " (antes del cierre)" : ""}${filtroQuien !== "todos" ? ` · ${filtroQuien === "sin" ? "sin asignar" : filtroQuien}` : ""}${via !== "todas" ? ` · ${VIAS.find((o) => o.v === via)?.t}` : ""}${creador !== "todos" ? ` · creado por ${creador === "sin" ? "—" : creador}` : ""}`
             : `No hay nada pendiente de ${verBodega}.`}>
           <ul className="em-b2-lista">
             {traerDe[verBodega].map((it) => (
@@ -982,7 +1019,12 @@ export default function EmpaquePage({ user, isSuperUser }) {
                   <strong>{it.camiseta}</strong>
                   <small>{[it.talla && `Talla ${it.talla}`, it.dorsal && `👕 ${it.dorsal}`].filter(Boolean).join(" · ")}</small>
                   <small className="em-b2-cliente">#{it.empaque.numero} · {it.empaque.cliente}{it.empaque.empacador ? ` · ${it.empaque.empacador}` : ""}</small>
-                  {it.empaque.creadoPor && <small className="em-b2-creado">Creado por {it.empaque.creadoPor}</small>}
+                  {(it.empaque.creadoPor || it.agregadoAt) && (
+                    <small className="em-b2-creado">
+                      {it.empaque.creadoPor ? `Creado por ${it.empaque.creadoPor}` : ""}
+                      {it.agregadoAt && <span className="em-b2-hora">{it.empaque.creadoPor ? " · " : ""}🕒 {horaAgregada(it.agregadoAt, hoy)}</span>}
+                    </small>
+                  )}
                   {it.empaque.entregaEl && <small className="em-b2-mayorista">🗓️ Mayorista · {esSinFecha(it.empaque.entregaEl) ? "sin fecha" : it.empaque.entregaEl === hoy ? "se entrega hoy" : `entrega ${diaBonito(it.empaque.entregaEl)}`}</small>}
                   {it.traida?.at && <small className="em-b2-traida">✓ Ya se trajo{it.traida.por ? ` · ${it.traida.por}` : ""}</small>}
                   {it.noEncontrada?.at && <small className="em-b2-noenc">⚠️ No se encontró{it.noEncontrada.por ? ` · ${it.noEncontrada.por}` : ""}{it.empaque.creadoPor ? ` · avisado a ${it.empaque.creadoPor}` : ""}</small>}
