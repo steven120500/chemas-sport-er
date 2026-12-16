@@ -601,6 +601,7 @@ router.post('/:id/guia/impresa', async (req, res) => {
       evento(e, `Desmarcó la guía ${e.guia.numero} como impresa`, req.user.name);
     } else {
       e.set('guia.impresa', { por: req.user.name, at: new Date() });
+      e.set('guia.editada', undefined); // ✏️ ya se imprimió la versión nueva
       evento(e, `Imprimió la guía ${e.guia.numero}`, req.user.name);
     }
     await guardarYResponder(req, res, e);

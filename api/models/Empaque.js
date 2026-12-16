@@ -63,6 +63,7 @@ const empaqueSchema = new mongoose.Schema(
         camisetas: Number, // cuántas camisetas tenía el empaque al hacerla (para avisar si cambió)
         pdf:    { type: { id: String, nombre: String }, default: undefined, _id: false }, // 📄 guía externa (models/EmpaqueGuiaPdf.js)
         impresa: { type: { por: String, at: Date }, default: undefined, _id: false }, // 🖨️ ya se abrió/descargó para imprimir
+        editada: { type: { por: String, at: Date, texto: String }, default: undefined, _id: false }, // ✏️ la editaron en /guias después de pegarla: hay que imprimirla de nuevo
       },
       default: undefined,
     },

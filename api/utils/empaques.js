@@ -265,6 +265,42 @@ export async function marcarVentaAnulada(historyId, por = '', io) {
   }
 }
 
+const montoTxt = (v) => {
+  const n = parseInt(String(v ?? '').replace(/[^\d]/g, ''), 10) || 0;
+  return `₡${n.toLocaleString('de-DE')}`;
+};
+/**
+ * ✏️ Editaron una guía de mensajero en /guias (monto, deuda, dirección…): los empaques abiertos que la tienen pegada
+ * guardaban una copia vieja (guia.datos) para imprimir el PDF. Se reemplaza por la nueva, se quita "Impresa" y queda
+ * guia.editada para que en /empaque salga "Imprimila de nuevo". Avisa por socket.
+ */
+export async function sincronizarGuiaEnEmpaques(guia, por = '', io) {
+  try {
+    const numero = String(guia?.numeroGuia || '').trim();
+    if (!numero) return 0;
+    const nueva = typeof guia.toObject === 'function' ? guia.toObject() : guia;
+    const empaques = await Empaque.find({ estado: 'Abierto', 'guia.tipo': 'Mensajero', 'guia.numero': numero });
+    for (const e of empaques) {
+      const vieja = e.guia?.datos || {};
+      const cambios = [];
+      if (montoTxt(vieja.monto) !== montoTxt(nueva.monto)) cambios.push(`monto ${montoTxt(vieja.monto)} → ${montoTxt(nueva.monto)}`);
+      if ((vieja.debe || '') !== (nueva.debe || '')) cambios.push(`cobrar: ${vieja.debe || '—'} → ${nueva.debe || '—'}`);
+      const texto = cambios.join(' · ') || 'datos de la guía';
+      e.set('guia.datos', JSON.parse(JSON.stringify(nueva)));
+      e.set('guia.impresa', undefined);
+      e.set('guia.editada', { por, at: new Date(), texto });
+      e.eventos.push({ texto: `✏️ Editaron la guía ${numero} en /guias (${texto}): hay que imprimirla de nuevo`, por, at: new Date() });
+      if (e.eventos.length > 80) e.eventos = e.eventos.slice(-80);
+      await e.save();
+      emitirEmpaque(io, e);
+    }
+    return empaques.length;
+  } catch (err) {
+    console.error('📦 No se pudo actualizar la guía en los empaques:', err.message);
+    return 0;
+  }
+}
+
 /** 🧹 Limpieza (cada 12 h) — EMPAQUES_RETENCION_DIAS (10):
  *  - Entregados (mayoristas) de hace más de 10 días.
  *  - Empaques normales ya terminados (no mayorista ni apartado, todo alistado, nada por sacar ni "no se encontró")

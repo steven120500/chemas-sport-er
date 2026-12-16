@@ -98,8 +98,11 @@ const VIAS = [
 ];
 
 /** 🖨️ PDF de la guía del empaque (los mismos de /guias) */
-async function imprimirGuia(e) {
+async function imprimirGuia(visto) {
   try {
+    // 🔄 Siempre la versión del servidor: si editaron la guía en /guias (monto), no se imprime la vieja
+    const e = await api(`/${visto._id}`).catch(() => visto);
+    if (!e?.guia?.datos) throw new Error("Ese empaque ya no tiene la guía.");
     if (e.guia.tipo === "Correos") generarPdfOficialCorreos(e.guia.datos); // descarga sola
     else {
       const { doc, fileName } = await generarPdfMensajero(e.guia.datos);
@@ -235,6 +238,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
         const antes = prev.find((x) => x._id === e._id);
         if (!antes) toastHOT(`📦 Empaque nuevo #${e.numero} · ${e.cliente}`, { icon: "📦" });
         else if ((e.resumen?.nuevas || 0) > (antes.resumen?.nuevas || 0)) toastHOT(`🔴 Agregaron camiseta al #${e.numero} · ${e.cliente}`, { duration: 6000 });
+        else if (e.guia?.editada?.at && e.guia.editada.at !== antes.guia?.editada?.at) toastHOT(`✏️ Editaron la guía del #${e.numero} · ${e.cliente} (${e.guia.editada.texto}): imprimila de nuevo`, { duration: 9000 });
         else if ((e.resumen?.porQuitar || 0) > (antes.resumen?.porQuitar || 0)) toastHOT(`❌ Quitaron una camiseta alistada del #${e.numero} · ${e.cliente}: sacala del paquete`, { duration: 8000 });
         return [e, ...sin].sort((a, b) => new Date(b.cambioAt) - new Date(a.cambioAt));
       });
@@ -246,7 +250,12 @@ export default function EmpaquePage({ user, isSuperUser }) {
     });
     socket.on("empaqueConfig", (cfg) => cfg && setConfig((prev) => ({ ...cfg, puedeEditar: prev?.puedeEditar, puedeEditarEmpaque: prev?.puedeEditarEmpaque, puedeTraer: prev?.puedeTraer }))); // ⏰ cambiaron la hora en otro dispositivo
     socket.on("connect", () => cargar()); // al reconectar, por si se perdió algo
-    return () => socket.disconnect();
+    // 📱 En celular, con la pantalla apagada o en otra app, el socket deja de recibir sin desconectarse:
+    //    al volver a la página se recarga todo (si no, seguían viendo la guía vieja hasta refrescar)
+    const alVolver = () => { if (document.visibilityState === "visible") cargar(); };
+    document.addEventListener("visibilitychange", alVolver);
+    window.addEventListener("focus", alVolver);
+    return () => { socket.disconnect(); document.removeEventListener("visibilitychange", alVolver); window.removeEventListener("focus", alVolver); };
   }, [user, cargar]);
 
   const reemplazar = (e) => {
@@ -796,6 +805,12 @@ export default function EmpaquePage({ user, isSuperUser }) {
                             <button type="button" className="em-guia-pdf" title="Descargar el PDF de la guía para imprimirlo" onClick={async () => { if (await imprimirGuia(e)) marcarImpresa(e); }}>
                               <FaPrint /> PDF
                             </button>
+                          )}
+                          {/* ✏️ La editaron en /guias después de pegarla: el PDF ya trae lo nuevo, hay que imprimirla otra vez */}
+                          {e.guia.editada?.at && !e.guia.impresa?.at && (
+                            <span className="em-guia-editada" title={`Editada por ${e.guia.editada.por || "—"} · ${fechaHora(e.guia.editada.at)}`}>
+                              ✏️ Guía editada ({e.guia.editada.texto}) · imprimila de nuevo
+                            </span>
                           )}
                           {/* 🖨️ Ya se imprimió: quién y cuándo (tocarla para desmarcar) */}
                           {e.guia.impresa?.at && (

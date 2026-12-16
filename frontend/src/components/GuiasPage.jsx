@@ -398,6 +398,7 @@ export default function GuiasPage() {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data?.error || "No se pudo guardar el cambio.");
         if (data?.guia) guiaActualizada = data.guia;
+        if (data?.empaques > 0) toastHOT.success(data.empaques === 1 ? "📦 También se actualizó en su empaque (tienen que imprimirla de nuevo)" : `📦 También se actualizó en ${data.empaques} empaques`);
       } catch (e) {
         console.error("Error actualizando en backend:", e);
         toastHOT.error(e.message || "No se pudo guardar el cambio.");
