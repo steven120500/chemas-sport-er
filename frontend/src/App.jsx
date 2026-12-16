@@ -14,6 +14,7 @@ import LoginModal from './components/LoginModal';
 import RegisterUserModal from './components/RegisterUserModal';
 import Footer from './components/Footer';
 import FloatingWhatsapp from './components/FloatingWhatsapp';
+import NoEncontradasBurbuja, { EVENTO_EMPAQUE } from './components/NoEncontradasBurbuja';
 import LoadingOverlay from './components/LoadingOverlay';
 import tallaPorTipo from './utils/tallaPorTipo';
 import { FaPlus, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
@@ -398,6 +399,11 @@ function MainApp() {
         prev.map((p) => (getPid(p) === pid ? { ...p, ...updatedProd } : p))
       );
     });
+
+    // ⚠️ Empaques (solo sala admins): la burbuja "No se encontraron" se refresca sola
+    const avisarEmpaque = () => window.dispatchEvent(new Event(EVENTO_EMPAQUE));
+    socket.on('empaqueActualizado', avisarEmpaque);
+    socket.on('empaqueEliminado', avisarEmpaque);
 
     // ⏳ Camisetas apartadas en carritos: se reenvía al carrito (CartContext) para restarlas del stock visible
     socket.on('apartadasActualizadas', (data) => {
@@ -961,6 +967,8 @@ function MainApp() {
         <Footer />
         {/* 🛒 Panel del carrito (stock y precio en vivo del catálogo) */}
         <CartDrawer products={allProductsForCounts.length > 0 ? allProductsForCounts : products} />
+        {/* ⚠️ Camisetas de mis empaques que no se encontraron (con botón para cambiarlas por otra) */}
+        {user && !soloSinpes && <NoEncontradasBurbuja user={user} products={allProductsForCounts.length > 0 ? allProductsForCounts : products} />}
         {/* El WhatsApp para clientes no se muestra en las páginas de administración */}
         {!anyModalOpen && !['/tienda', '/comisiones', '/guias', '/history', '/admin', '/checkout', '/checkout/resultado', '/ventas-web', '/sinpes', '/empaque'].includes(location.pathname) && <FloatingWhatsapp />}
 

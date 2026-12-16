@@ -6,13 +6,15 @@ import express from 'express';
 import mongoose from 'mongoose';
 import Empaque, { normCliente } from '../models/Empaque.js';
 import History from '../models/History.js';
+import Product from '../models/Product.js';
+import { emitProductUpdate } from '../utils/realtime.js';
 import EmpaqueGuiaPdf from '../models/EmpaqueGuiaPdf.js';
 import EmpaqueConfig, { cierreAntes, corteDeDia, empacadoresEmpaque, horaValida, leerConfigEmpaque, ymdCR } from '../models/EmpaqueConfig.js';
 import { ADMIN_ROOM } from '../utils/realtime.js';
 import { requireAuth, requireSuper } from '../middleware/auth.js';
 import { alistadoEmpaqueAOrden } from '../utils/empaqueWeb.js';
 import {
-  siguienteEmpacador, aceptaVentas, hayQueSacar, porSacar, empaqueVacio, agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
+  itemsDeVenta, siguienteEmpacador, aceptaVentas, hayQueSacar, porSacar, empaqueVacio, agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
 } from '../utils/empaques.js';
 
 const router = express.Router();
@@ -142,6 +144,24 @@ router.get('/', async (req, res) => {
     res.json(lista.map(conResumen));
   } catch (err) {
     enviarError(res, err, 'Error al cargar los empaques');
+  }
+});
+
+/* ================= ⚠️ MIS CAMISETAS QUE NO SE ENCONTRARON (burbuja de la izquierda, App.jsx) =================
+   Las camisetas con la alerta "no se encontró" (sin alistar ni anular) de los empaques abiertos que creó este usuario. */
+router.get('/mis-no-encontradas', async (req, res) => {
+  try {
+    const yo = sinTildes(req.user?.name);
+    const empaques = await Empaque.find({ estado: 'Abierto', 'items.noEncontrada.at': { $exists: true } }, { eventos: 0 }).lean();
+    const lista = empaques
+      .filter((e) => e.creadoPor && sinTildes(e.creadoPor) === yo)
+      .flatMap((e) => (e.items || [])
+        .filter((it) => it.noEncontrada?.at && !it.alistado?.at && !it.anulada?.at && !it.sacada)
+        .map((it) => ({ empaqueId: String(e._id), numero: e.numero, cliente: e.cliente, item: it })))
+      .sort((a, b) => new Date(b.item.noEncontrada.at) - new Date(a.item.noEncontrada.at));
+    res.json(lista);
+  } catch (err) {
+    enviarError(res, err, 'Error al cargar las camisetas no encontradas');
   }
 });
 
@@ -406,6 +426,62 @@ router.post('/:id/no-encontrada', async (req, res) => {
     await guardarYResponder(req, res, e);
   } catch (err) {
     enviarError(res, err, 'Error al guardar la alerta');
+  }
+});
+
+/* ================= 🔁 CAMBIAR UNA CAMISETA QUE NO SE ENCONTRÓ POR OTRA =================
+   POST { itemId, productId, talla, ubicacion: 'Tienda'|'Bodega 1'|'Bodega 2' } — quien creó el empaque o los de Empaque.
+   Rebaja 1 de la camiseta nueva (atómico, 409 si ya no hay), deja un 'ajustó stock' en el historial (no comisiona: la venta
+   original sigue igual y no se devuelve, porque esa camiseta no está) y en el empaque la fila vieja se reemplaza por la nueva
+   (misma hora de entrada, así sigue en la misma tanda; conserva la impresión y el webIndex). "Devolver al stock" en /history la deshace. */
+const CAMPO_UBIC = { Tienda: 'tienda', 'Bodega 1': 'stock', 'Bodega 2': 'bodega' };
+router.post('/:id/cambiar-camiseta', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const esCreador = Boolean(e.creadoPor) && sinTildes(e.creadoPor) === sinTildes(req.user?.name);
+    if (!esCreador && !puedeEditarEmpaque(req.user)) return res.status(403).json({ error: 'Solo quien creó el empaque (o los de Empaque) puede cambiar la camiseta.' });
+    if (e.estado !== 'Abierto') return res.status(409).json({ error: 'Ese empaque ya se entregó.' });
+    const it = e.items.id(req.body?.itemId);
+    if (!it || it.anulada?.at || it.sacada) return res.status(404).json({ error: 'Esa camiseta ya no está en el empaque.' });
+    if (it.alistado?.at) return res.status(409).json({ error: 'Esa camiseta ya se alistó.' });
+
+    const { productId, ubicacion } = req.body || {};
+    const talla = String(req.body?.talla || '').trim();
+    const campo = CAMPO_UBIC[ubicacion];
+    if (!mongoose.isValidObjectId(productId) || !campo || !talla || /[.$]/.test(talla)) return res.status(400).json({ error: 'Escogé la camiseta, la talla y de dónde sale.' });
+
+    // 📉 Rebajar 1 solo si todavía hay (atómico)
+    const ruta = `${campo}.${talla}`;
+    const prod = await Product.findOneAndUpdate({ _id: productId, [ruta]: { $gte: 1 } }, { $inc: { [ruta]: -1 } }, { new: true });
+    if (!prod) return res.status(409).json({ error: `Ya no hay de esa talla en ${ubicacion}.` });
+    const ahora = Number(prod[campo]?.[talla]) || 0;
+
+    const vieja = `${it.camiseta}${it.talla ? ` (${it.talla})` : ''}${it.ubicacion ? ` · ${it.ubicacion}` : ''}`;
+    const log = await History.create({
+      user: req.user.name,
+      action: 'ajustó stock',
+      item: `${prod.name} (${prod.type})`,
+      date: new Date(),
+      productId: String(prod._id),
+      details: `👤 Cliente: ${e.cliente} | [ID:${prod._id}] | 🔁 Cambio en empaque #${e.numero} (no se encontró ${vieja}) | ${ubicacion}[${talla}]: ${ahora + 1} → ${ahora}`,
+    });
+    const io = req.app.get('io');
+    emitProductUpdate(io, prod.toObject());
+
+    // 📦 La fila nueva toma el lugar de la vieja
+    const [fila] = itemsDeVenta(log.toObject(), prod);
+    const idx = e.items.findIndex((x) => String(x._id) === String(it._id));
+    const nueva = {
+      ...fila, dorsal: it.dorsal || '', agregadoAt: it.agregadoAt || new Date(), webIndex: it.webIndex,
+      nueva: e.items.some((x) => x.alistado?.at), cambioDe: vieja,
+    };
+    e.items.splice(idx, 1, nueva);
+    e.cambioAt = new Date();
+    evento(e, `🔁 Cambió ${vieja} (no se encontró) por ${prod.name} (${talla}) · ${ubicacion}`, req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al cambiar la camiseta');
   }
 });
 

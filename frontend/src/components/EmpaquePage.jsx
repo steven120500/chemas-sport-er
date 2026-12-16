@@ -874,6 +874,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                             </small>
                             {it.atrasada && <em className="em-tag is-atrasada">ATRASADA · entró {fechaHora(it.agregadoAt)}</em>}
                             {it.nueva && !it.alistado?.at && !anulada && <em className="em-tag is-nueva">NUEVA · {fechaHora(it.agregadoAt)}{it.vendedor ? ` · ${it.vendedor}` : ""}</em>}
+                            {it.cambioDe && !anulada && <em className="em-tag is-cambio">🔁 CAMBIO · no estaba {it.cambioDe}</em>}
                             {it.noEncontrada?.at && !it.alistado?.at && !anulada && <em className="em-tag is-noenc">⚠️ NO SE ENCONTRÓ · {it.noEncontrada.por || ""} · {fechaHora(it.noEncontrada.at)}</em>}
                             {quitar && <em className="em-tag is-quitar">QUITAR DEL PAQUETE · {it.sacada ? "la sacaron del pedido" : "venta anulada"}</em>}
                             {anulada && !quitar && <em className="em-tag is-gris">Venta anulada{it.quitada?.at ? " · ya se sacó" : ""}</em>}

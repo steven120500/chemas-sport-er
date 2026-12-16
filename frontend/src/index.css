@@ -5045,6 +5045,7 @@ button.em-b2-alerta:hover { transform: scale(1.06); border-color: #dc2626; }
 button.em-b2-alerta.is-on { background: #dc2626; border-color: #dc2626; color: #fff; }
 .em-page button.em-b2-alerta:disabled { cursor: default; transform: none; opacity: .85; }
 .em-tag.is-noenc { background: #dc2626; color: #fff; }
+.em-tag.is-cambio { background: #1d4ed8; color: #fff; }
 .em-page .em-alerta.is-noencontrada { align-items: flex-start; border-color: #ef4444; background: #fee2e2; }
 .em-page .em-alerta.is-noencontrada > span { display: flex; flex-direction: column; gap: 6px; }
 .em-noenc-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 600; }
@@ -5359,3 +5360,90 @@ button.em-b2-check.is-on { background: #16a34a; border-color: #16a34a; color: #f
 
 /* 🗓️ Mayorista dentro de las burbujas de bodega */
 .em-page .em-b2-mayorista, .em-b2-mayorista { display: inline-block; margin-top: 2px; padding: 1px 8px; border-radius: 9999px; background: #ede9fe; color: #5b21b6; font-size: 10px; font-weight: 800; }
+
+/* =========================================================
+   ⚠️ BURBUJA "NO SE ENCONTRARON" (NoEncontradasBurbuja.jsx, clases nf-*)
+   Izquierda, encima del WhatsApp. Camisetas de mis empaques que no estaban + cambiarlas por otra.
+   ========================================================= */
+.nf-burbuja {
+  position: fixed;
+  left: 16px;
+  bottom: 80px;
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  background: #dc2626;
+  color: #fff;
+  border: 2px solid #fff;
+  box-shadow: 0 12px 28px -10px rgba(220, 38, 38, 0.75);
+  font-weight: 900;
+  animation: nfLatido 2s ease-in-out infinite;
+}
+.nf-burbuja:hover { background: #b91c1c; color: #fff; border-color: #fff; transform: translateY(-2px); }
+.nf-burbuja svg { width: 18px; height: 18px; flex: none; }
+.nf-burbuja-n { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 9999px; background: #fff; color: #dc2626; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+.nf-burbuja-t { display: none; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+@keyframes nfLatido {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }
+  60% { box-shadow: 0 0 0 12px rgba(220, 38, 38, 0); }
+}
+@media (min-width: 768px) {
+  .nf-burbuja { left: 24px; bottom: 90px; }
+  .nf-burbuja-t { display: inline; }
+}
+@media (prefers-reduced-motion: reduce) { .nf-burbuja { animation: none; } }
+
+.nf-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.nf-fila { border: 1px solid #fecaca; background: #fff5f5; border-radius: 16px; padding: 12px; }
+.nf-fila-top { display: flex; gap: 12px; align-items: flex-start; }
+.nf-fila-top img, .nf-img { width: 64px; height: 74px; flex: none; border-radius: 10px; object-fit: cover; background: #f4f4f5; }
+.nf-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nf-info small { font-size: 11px; color: #52525b; font-weight: 700; }
+.nf-info b { font-size: 14px; line-height: 1.25; color: #000; }
+.nf-info span { display: flex; flex-wrap: wrap; gap: 4px; }
+.nf-info em { font-style: normal; font-size: 11px; font-weight: 800; background: #fff; border: 1px solid #e4e4e7; border-radius: 9999px; padding: 1px 8px; }
+.nf-info .nf-aviso { color: #b91c1c; }
+
+.nf-acciones { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 10px; }
+.nf-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 9px 14px; border-radius: 12px; font-size: 12px; font-weight: 900;
+  text-transform: uppercase; letter-spacing: 0.05em; border: 1px solid transparent;
+}
+.nf-btn:hover { transform: none; }
+.nf-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.nf-btn.is-primary { background: #000; color: #fff; }
+.nf-btn.is-primary:hover:not(:disabled) { background: #222; color: #fff; border-color: #000; }
+.nf-btn.is-ghost { background: #fff; color: #000; border-color: #d4d4d8; }
+.nf-btn.is-ghost:hover:not(:disabled) { background: #f4f4f5; color: #000; border-color: #a1a1aa; }
+
+.nf-cambio { margin-top: 12px; padding-top: 12px; border-top: 1px dashed #fca5a5; display: flex; flex-direction: column; gap: 10px; }
+.nf-buscar { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid #d4d4d8; border-radius: 12px; padding: 0 12px; }
+.nf-buscar svg { color: #71717a; flex: none; }
+.nf-buscar input { flex: 1; border: 0; outline: 0; padding: 10px 0; font-size: 14px; background: transparent; color: #000; }
+.nf-resultados { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
+.nf-prod {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  background: #fff; color: #000; border: 1px solid #e4e4e7; border-radius: 12px; padding: 6px 10px 6px 6px;
+}
+button.nf-prod:hover { background: #f4f4f5; color: #000; border-color: #000; transform: none; }
+.nf-prod img, .nf-prod .nf-img { width: 40px; height: 46px; border-radius: 8px; object-fit: cover; flex: none; }
+.nf-prod span { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.nf-prod b { font-size: 13px; line-height: 1.2; }
+.nf-prod small { font-size: 11px; color: #71717a; font-weight: 700; }
+.nf-prod.is-sel { border-color: #000; }
+.nf-link { background: transparent; color: #1d4ed8; border: 0; padding: 4px 6px; font-size: 12px; font-weight: 800; text-decoration: underline; }
+.nf-link:hover { background: transparent; color: #1e40af; border: 0; transform: none; }
+.nf-vacio { font-size: 12px; color: #71717a; margin: 4px 0; }
+.nf-ubic { display: flex; flex-direction: column; gap: 6px; }
+.nf-ubic-t { font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.08em; color: #52525b; }
+.nf-tallas { display: flex; flex-wrap: wrap; gap: 6px; }
+.nf-talla { background: #fff; color: #000; border: 1px solid #d4d4d8; border-radius: 10px; padding: 7px 12px; font-size: 13px; font-weight: 900; }
+.nf-talla small { font-size: 10px; color: #71717a; font-weight: 700; margin-left: 2px; }
+.nf-talla:hover { background: #f4f4f5; color: #000; border-color: #000; transform: none; }
+.nf-talla.is-on, .nf-talla.is-on:hover { background: #000; color: #fff; border-color: #000; }
+.nf-talla.is-on small { color: #d4d4d8; }

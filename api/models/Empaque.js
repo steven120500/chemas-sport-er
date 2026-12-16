@@ -25,6 +25,7 @@ const itemSchema = new mongoose.Schema(
     alistado:   { type: quienCuando, default: undefined },
     traida:     { type: quienCuando, default: undefined }, // 🏬 ya la trajeron de su bodega/tienda (check de las burbujas)
     noEncontrada: { type: quienCuando, default: undefined }, // ⚠️ fueron a traerla y no estaba (alerta de las burbujas, le avisa a quien creó el empaque)
+    cambioDe:   { type: String, default: '' }, // 🔁 reemplazó a esta camiseta que no se encontró (POST /:id/cambiar-camiseta)
     anulada:    { type: quienCuando, default: undefined }, // la venta se anuló
     quitada:    { type: quienCuando, default: undefined }, // confirmaron que la sacaron del paquete
     sacada:     { type: Boolean, default: undefined }, // ✕ la sacaron del empaque (la venta sigue); si estaba alistada queda "QUITAR"
