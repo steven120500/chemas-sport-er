@@ -7,12 +7,12 @@ import mongoose from 'mongoose';
 import Empaque, { normCliente } from '../models/Empaque.js';
 import History from '../models/History.js';
 import EmpaqueGuiaPdf from '../models/EmpaqueGuiaPdf.js';
-import EmpaqueConfig, { cierreAntes, empacadoresEmpaque, horaValida, leerConfigEmpaque, ymdCR } from '../models/EmpaqueConfig.js';
+import EmpaqueConfig, { cierreAntes, corteDeDia, empacadoresEmpaque, horaValida, leerConfigEmpaque, ymdCR } from '../models/EmpaqueConfig.js';
 import { ADMIN_ROOM } from '../utils/realtime.js';
 import { requireAuth, requireSuper } from '../middleware/auth.js';
 import { alistadoEmpaqueAOrden } from '../utils/empaqueWeb.js';
 import {
-  siguienteEmpacador, aceptaVentas, hayQueSacar, empaqueVacio, agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
+  siguienteEmpacador, aceptaVentas, hayQueSacar, porSacar, empaqueVacio, agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
 } from '../utils/empaques.js';
 
 const router = express.Router();
@@ -151,6 +151,19 @@ router.get('/', async (req, res) => {
    un mayorista sí, hasta el cierre de su día.
    paraGuia=1 (desde /guias, para pegarle una guía hecha a mano): todos los abiertos, aunque ya hayan cerrado;
    sin nombre trae los más recientes sin guía. */
+/** 📌 ¿Sale hoy en /empaque? (para pegar una guía: solo los que se ven hoy, no los viejos que quedaron abiertos)
+ *  Mayorista: su día es hoy, futuro o sin fecha; si ya pasó, solo si le queda algo sin alistar (o por sacar).
+ *  Normal: tiene camisetas que entraron desde el cierre anterior y no se alistaron antes de hoy (o por sacar). */
+function saleHoyEnEmpaque(e, config) {
+  const { hoy, diaAnterior, horaAyer } = config;
+  const medianoche = corteDeDia(hoy, '00:00');
+  const items = (e.items || []).filter((i) => !i.anulada?.at || porSacar(i));
+  const alistadaAntes = (i) => i.alistado?.at && new Date(i.alistado.at) < medianoche && !porSacar(i);
+  if (e.entregaEl) return e.entregaEl >= hoy || items.some((i) => porSacar(i) || !alistadaAntes(i));
+  const desde = corteDeDia(diaAnterior, horaAyer);
+  return items.some((i) => porSacar(i) || (new Date(i.agregadoAt || 0) >= desde && !alistadaAntes(i)));
+}
+
 router.get('/sugerencias', async (req, res) => {
   try {
     const paraGuia = req.query.paraGuia === '1';
@@ -159,7 +172,7 @@ router.get('/sugerencias', async (req, res) => {
     if (!palabras.length && !paraGuia) return res.json([]);
     const todos = await Empaque.find({ estado: 'Abierto' }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, entregaEl: 1, apartado: 1, items: 1, guia: 1, cambioAt: 1, createdAt: 1, empacador: 1 }).lean();
     const config = await leerConfigEmpaque();
-    const abiertos = paraGuia ? todos : todos.filter((e) => aceptaVentas(e, config));
+    const abiertos = todos.filter((e) => (paraGuia ? saleHoyEnEmpaque(e, config) : aceptaVentas(e, config)));
     const puntuados = abiertos
       .map((e) => {
         const suyas = (e.clienteNorm || '').split(' ');
