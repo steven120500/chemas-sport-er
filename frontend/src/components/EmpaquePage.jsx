@@ -240,6 +240,8 @@ export default function EmpaquePage({ user, isSuperUser }) {
         else if ((e.resumen?.nuevas || 0) > (antes.resumen?.nuevas || 0)) toastHOT(`🔴 Agregaron camiseta al #${e.numero} · ${e.cliente}`, { duration: 6000 });
         else if (e.guia?.editada?.at && e.guia.editada.at !== antes.guia?.editada?.at) toastHOT(`✏️ Editaron la guía del #${e.numero} · ${e.cliente} (${e.guia.editada.texto}): imprimila de nuevo`, { duration: 9000 });
         else if ((e.resumen?.porQuitar || 0) > (antes.resumen?.porQuitar || 0)) toastHOT(`❌ Quitaron una camiseta alistada del #${e.numero} · ${e.cliente}: sacala del paquete`, { duration: 8000 });
+        // 📝 Le pusieron o cambiaron la observación después de la venta (a quien la escribió no le sale)
+        else if (e.nota && e.nota !== antes.nota && sinTildes(e.creadoPor) !== sinTildes(user?.username)) toastHOT(`📝 Observación del #${e.numero} · ${e.cliente}: ${e.nota}`, { duration: 8000 });
         return [e, ...sin].sort((a, b) => new Date(b.cambioAt) - new Date(a.cambioAt));
       });
       setEntregados((prev) => (e.estado === "Entregado" ? [e, ...prev.filter((x) => x._id !== e._id)] : prev.filter((x) => x._id !== e._id)));
@@ -930,7 +932,17 @@ export default function EmpaquePage({ user, isSuperUser }) {
                     })}
                   </ul>
 
-                  {e.nota && <p className="em-nota"><b>Observación:</b> {e.nota}</p>}
+                  {/* 📝 Observación: se puede poner o cambiar después de la venta (quien mandó el empaque o el súper) */}
+                  {(e.nota || (abierto && (isSuperUser || esMio(e)))) && (
+                    <div className={`em-nota ${e.nota ? "" : "is-vacia"}`}>
+                      {e.nota && <p><b>Observación:</b> {e.nota}</p>}
+                      {abierto && (isSuperUser || esMio(e)) && (
+                        <button type="button" className="em-cambiar" onClick={() => setEditar({ ...e, notaAntes: e.nota || "" })}>
+                          <FaPen /> {e.nota ? "Editar observación" : "Agregar observación"}
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {/* 👈 Sin Datos, Copiar ni Historial. "Entregado" solo en los mayoristas (los normales se van solos al día siguiente); borrar: súper usuario */}
                   {(isSuperUser || (e.entregaEl && (puedeEditar || esMio(e)))) && (
@@ -972,15 +984,15 @@ export default function EmpaquePage({ user, isSuperUser }) {
       </div>
 
 
-      {/* ✏️ DATOS DEL EMPAQUE (o confirmar borrado) */}
+      {/* 📝 OBSERVACIÓN DEL EMPAQUE (o confirmar borrado) */}
       {editar && (
         <ModalShell
           size="sm"
           onClose={() => setEditar(null)}
           icon={editar.borrar ? FaTrashAlt : FaPen}
           eyebrow={`Empaque #${editar.numero}`}
-          title={editar.borrar ? "Eliminar empaque" : "Datos del empaque"}
-          subtitle={editar.borrar ? "Solo se borra la tarjeta. Las ventas, el stock y la guía quedan igual." : "Nombre y observación."}
+          title={editar.borrar ? "Eliminar empaque" : "Observación"}
+          subtitle={editar.borrar ? "Solo se borra la tarjeta. Las ventas, el stock y la guía quedan igual." : editar.cliente}
           footer={(close) => (
             <>
               <button type="button" className="md-btn is-ghost" onClick={close}>Cancelar</button>
@@ -998,9 +1010,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
               ) : (
                 <button type="button" className="md-btn is-primary"
                   onClick={async () => {
-                    const ok = await accion(() => api(`/${editar._id}`, { method: "PUT", body: {
-                      cliente: editar.cliente, nota: editar.nota,
-                    } }), "Datos guardados");
+                    const ok = await accion(() => api(`/${editar._id}/nota`, { method: "PUT", body: { nota: editar.nota || "", notaAntes: editar.notaAntes } }), `#${editar.numero}: observación guardada`);
                     if (ok) close();
                   }}><FaCheck /> Guardar</button>
               )}
@@ -1008,16 +1018,10 @@ export default function EmpaquePage({ user, isSuperUser }) {
           )}
         >
           {!editar.borrar && (
-            <>
-              <label className="md-field">
-                <span className="md-label">Nombre completo</span>
-                <input className="md-input" value={editar.cliente || ""} onChange={(ev) => setEditar((s) => ({ ...s, cliente: ev.target.value }))} />
-              </label>
               <label className="md-field">
                 <span className="md-label">Observación</span>
-                <textarea className="md-input" rows={2} value={editar.nota || ""} onChange={(ev) => setEditar((s) => ({ ...s, nota: ev.target.value }))} placeholder="Ej: envolver para regalo" />
+                <textarea className="md-input" rows={4} style={{ height: "auto", minHeight: 110, paddingTop: 12 }} maxLength={500} autoFocus value={editar.nota || ""} onChange={(ev) => setEditar((s) => ({ ...s, nota: ev.target.value }))} placeholder="Ej: envolver para regalo" />
               </label>
-            </>
           )}
         </ModalShell>
       )}

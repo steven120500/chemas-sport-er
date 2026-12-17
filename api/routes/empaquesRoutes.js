@@ -301,6 +301,30 @@ router.put('/:id', requireEmpaque, async (req, res) => {
   }
 });
 
+// 📝 Observación después de la venta: quien mandó el empaque (creadoPor) o el súper usuario.
+// { nota, notaAntes }: notaAntes = la que se veía al abrir; si ya no es la misma (otra venta le sumó algo), 409 para no pisarla.
+router.put('/:id/nota', async (req, res) => {
+  try {
+    const e = await cargar(req, res);
+    if (!e) return;
+    const esDueno = sinTildes(e.creadoPor) && sinTildes(e.creadoPor) === sinTildes(req.user.name);
+    if (!req.user.isSuperUser && !esDueno) return res.status(403).json({ error: `Solo ${e.creadoPor || 'quien mandó este empaque'} o el súper usuario pueden cambiar la observación.` });
+    if (e.estado !== 'Abierto') return res.status(409).json({ error: 'Este empaque ya se entregó.' });
+    if (typeof req.body?.nota !== 'string') return res.status(400).json({ error: 'Falta la observación.' });
+    const { nota } = datosEmpaque({ nota: req.body.nota });
+    const antes = e.nota || '';
+    if (typeof req.body.notaAntes === 'string' && req.body.notaAntes !== antes) {
+      return res.status(409).json({ error: `La observación cambió mientras escribías. Ahora dice: "${antes || '(vacía)'}". Cerrá y abrila de nuevo.` });
+    }
+    if (nota === antes) return res.json(conResumen(e));
+    e.nota = nota;
+    evento(e, nota ? `${antes ? 'Cambió' : 'Agregó'} la observación: ${nota}` : 'Quitó la observación', req.user.name);
+    await guardarYResponder(req, res, e);
+  } catch (err) {
+    enviarError(res, err, 'Error al guardar la observación');
+  }
+});
+
 // 📦 Mayorista de otro día (o sin fecha) → a alistar hoy. Lo puede hacer un editor de empaque o quien lo mandó (creadoPor).
 router.post('/:id/empacar-hoy', async (req, res) => {
   try {

@@ -923,7 +923,7 @@ export default function GuiasCorreos() {
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-sm">
+              <table className="w-full text-left border-collapse text-sm gp-tabla is-correos">
                 <thead>
                   <tr className="border-b border-gray-200 text-gray-600 bg-gray-50">
                     <th className="p-3">N° de Guía</th>
@@ -937,16 +937,16 @@ export default function GuiasCorreos() {
                 <tbody>
                   {guiasPaginadas.map((item, index) => (
                     <tr key={item._id || item.idUnico || index} className="border-b border-gray-100 hover:bg-gray-50/60">
-                      <td className="p-3 font-bold text-[#0f2d5c]">{item.enviold}</td>
-                      <td className="p-3 font-semibold">{item.nombre}</td>
-                      <td className="p-3 text-gray-600">{item.telefono}</td>
-                      <td className="p-3">
+                      <td className="gp-c-guia p-3 font-bold text-[#0f2d5c]">{item.enviold}</td>
+                      <td className="gp-c-nombre p-3 font-semibold">{item.nombre}</td>
+                      <td className="gp-c-tel p-3 text-gray-600">{item.telefono}</td>
+                      <td className="gp-c-debe p-3">
                         <span className={`px-2 py-1 rounded text-xs font-semibold ${item.tipoEnvio === 'Domicilio' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}`}>
                           {item.tipoEnvio}
                         </span>
                       </td>
-                      <td className="p-3 text-gray-500">{item.fechaFormateada}</td>
-                      <td className="p-3">
+                      <td className="gp-c-fecha p-3 text-gray-500">{item.fechaFormateada}</td>
+                      <td className="gp-acc-correos p-3">
                         <div className="flex items-center justify-center gap-2">
                           <button
                             type="button"

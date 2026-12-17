@@ -1036,7 +1036,7 @@ export default function GuiasPage() {
               ) : (
                 <>
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse text-xs">
+                    <table className="w-full text-left border-collapse text-xs gp-tabla">
                       <thead>
                         <tr className="border-b border-zinc-200 text-zinc-400 uppercase tracking-wider font-black text-[10px]">
                           <th className="py-3.5 px-3">Guía / Hora</th>
@@ -1060,7 +1060,7 @@ export default function GuiasPage() {
                             <tr key={rowId} className="hover:bg-zinc-50/80 transition-colors">
                               
                               {/* GUÍA / HORA */}
-                              <td className="py-4 px-3 whitespace-nowrap">
+                              <td className="gp-c-guia py-4 px-3 whitespace-nowrap">
                                 <span className="font-black text-black block text-xs">
                                   {g.numeroGuia || `#${String(g.id || '').slice(-4)}`}
                                 </span>
@@ -1070,7 +1070,7 @@ export default function GuiasPage() {
                               </td>
 
                               {/* NOMBRE (EDITABLE CON LÁPIZ) */}
-                              <td className="py-4 px-3 font-black text-black text-xs">
+                              <td className="gp-c-nombre py-4 px-3 font-black text-black text-xs">
                                 {isEditingField("nombre") ? (
                                   <div className="flex items-center gap-1.5">
                                     <input 
@@ -1094,7 +1094,7 @@ export default function GuiasPage() {
                               </td>
 
                               {/* DESTINO (PROVINCIA / CANTÓN / DISTRITO) */}
-                              <td className="py-4 px-3 text-zinc-700">
+                              <td className="gp-c-destino py-4 px-3 text-zinc-700">
                                 <div className="flex items-center gap-1 group">
                                   {isEditingField("provincia") ? (
                                     <select value={tempValue} onChange={(e) => setTempValue(e.target.value)} className="p-1 bg-white border border-black rounded text-xs font-bold">
@@ -1150,7 +1150,7 @@ export default function GuiasPage() {
                               </td>
 
                               {/* TELÉFONO (EDITABLE) */}
-                              <td className="py-4 px-3 font-mono font-bold text-zinc-800 whitespace-nowrap">
+                              <td className="gp-c-tel py-4 px-3 font-mono font-bold text-zinc-800 whitespace-nowrap">
                                 {isEditingField("telefono") ? (
                                   <div className="flex items-center gap-1">
                                     <input type="tel" value={tempValue} onChange={(e) => setTempValue(e.target.value)} className="p-1 bg-white border border-black rounded text-xs w-28" autoFocus />
@@ -1166,7 +1166,7 @@ export default function GuiasPage() {
                               </td>
 
                               {/* ¿DEBE? / MONTO (EDITABLE) */}
-                              <td className="py-4 px-3 whitespace-nowrap">
+                              <td className="gp-c-debe py-4 px-3 whitespace-nowrap">
                                 {isEditingField("debe") ? (
                                   <div className="p-2 bg-white border border-black rounded-xl space-y-2">
                                     <select value={tempValue} onChange={(e) => setTempValue(e.target.value)} className="p-1 bg-zinc-100 rounded text-xs font-bold">
@@ -1203,7 +1203,7 @@ export default function GuiasPage() {
                               </td>
 
                               {/* DETALLES Y COMENTARIOS (EDITABLES, INCLUYENDO RASPA) */}
-                              <td className="py-4 px-3">
+                              <td className="gp-c-detalles py-4 px-3">
                                 <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
                                   {/* 🔥 RASPA EDITABLE CON LÁPIZ */}
                                   <div className="flex items-center gap-1 group/raspa bg-zinc-100 px-2 py-0.5 rounded-md">

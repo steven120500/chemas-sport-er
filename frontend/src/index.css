@@ -5240,6 +5240,10 @@ button.em-b2-check.is-on { background: #16a34a; border-color: #16a34a; color: #f
 .em-guia-warn p { display: flex; gap: 6px; margin: 0; color: #92400e; line-height: 1.4; }
 .em-guia-warn p svg { flex: none; margin-top: 2px; }
 .em-nota { margin: 0; padding: 8px 10px; border-radius: 10px; background: #fefce8; font-size: 12px; color: #713f12; }
+.em-nota p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.em-nota.is-vacia { padding: 0; background: none; }
+.em-page .em-nota.is-vacia .em-cambiar { margin-top: 0; }
+@media (max-width: 639px) { .em-page .em-nota .em-cambiar { padding: 8px 14px; font-size: 12px; } }
 
 .em-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; border-top: 1px dashed #e4e4e7; }
 .em-page .em-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 10px; border: 1.5px solid #e4e4e7; background: #fff; color: #000; font-size: 11px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; }
@@ -5353,6 +5357,44 @@ button.em-b2-check.is-on { background: #16a34a; border-color: #16a34a; color: #f
 
 /* 🚚 /guias: la columna de Acciones (PDF, térmica, empaque) siempre a la vista aunque la tabla se deslice */
 .gp-acciones { position: sticky; right: 0; background: #fff; box-shadow: -8px 0 12px -10px rgba(0,0,0,.25); z-index: 1; }
+
+/* 📱 /guias en celular: cada guía es una tarjeta (antes la columna fija de Acciones tapaba los datos) */
+@media (hover: none) { .gp-tabla td .group button, .gp-tabla td [class*="group/"] button { opacity: 1; } } /* sin mouse no hay hover: los lápices siempre visibles */
+@media (max-width: 767px) {
+  .gp-tabla, .gp-tabla tbody { display: block; }
+  .gp-tabla thead { display: none; }
+  .gp-tabla tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px; align-items: start;
+    grid-template-areas: "guia debe" "nombre nombre" "destino tel" "detalles detalles" "acc acc";
+    margin: 0 0 12px; padding: 14px; border: 1px solid #e4e4e7; border-radius: 18px; background: #fff;
+  }
+  .gp-tabla.is-correos tbody tr { grid-template-areas: "guia debe" "nombre nombre" "tel fecha" "acc acc"; }
+  .gp-tabla td { display: block; min-width: 0; padding: 0; overflow-wrap: anywhere; }
+  .gp-tabla .gp-c-guia { grid-area: guia; }
+  .gp-tabla .gp-c-debe { grid-area: debe; }
+  .gp-tabla .gp-c-nombre { grid-area: nombre; font-size: 16px; line-height: 1.25; }
+  .gp-tabla .gp-c-destino { grid-area: destino; font-size: 13px; }
+  .gp-tabla .gp-c-tel { grid-area: tel; font-size: 13px; }
+  .gp-tabla .gp-c-fecha { grid-area: fecha; font-size: 12px; }
+  .gp-tabla .gp-c-detalles { grid-area: detalles; padding-top: 10px; border-top: 1px dashed #e4e4e7; }
+  .gp-tabla .gp-c-detalles span { font-size: 12px; }
+  .gp-tabla td input, .gp-tabla td select, .gp-tabla td textarea { font-size: 16px; max-width: 100%; } /* 16px: el iPhone no hace zoom al editar */
+  .gp-tabla .gp-c-detalles textarea { width: 100%; min-height: 96px; }
+  /* ✏️ Lápices: redondos y claritos, cómodos para el dedo */
+  .gp-tabla td button[title^="Editar"] { flex: none; width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 9999px; background: #f4f4f5; border: 1px solid #e4e4e7; color: #3f3f46; opacity: 1; transform: none; }
+  .gp-tabla .gp-c-detalles button[title^="Editar"] { background: #fff; }
+  /* Guardar / cancelar mientras se edita */
+  .gp-tabla td:not(.gp-acciones):not(.gp-acc-correos) button:not([title]) { flex: none; min-width: 38px; min-height: 36px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; }
+  .gp-tabla td button.bg-zinc-200 { color: #000; }
+  .gp-tabla tbody tr:has(.gp-c-debe select) { grid-template-areas: "guia guia" "debe debe" "nombre nombre" "destino tel" "detalles detalles" "acc acc"; }
+  .gp-tabla tbody tr:has(.gp-c-destino input, .gp-c-destino select, .gp-c-tel input) { grid-template-areas: "guia debe" "nombre nombre" "destino destino" "tel tel" "detalles detalles" "acc acc"; }
+  .gp-tabla .gp-acciones, .gp-tabla .gp-acc-correos { grid-area: acc; position: static; box-shadow: none; white-space: normal; }
+  .gp-tabla .gp-acciones > div, .gp-tabla .gp-acc-correos > div { display: flex; gap: 8px; }
+  .gp-tabla .gp-acciones button, .gp-tabla .gp-acc-correos button { flex: 1 1 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  .gp-tabla .gp-acc-correos button { padding: 0 8px; overflow-wrap: normal; }
+  .gp-tabla .gp-acc-correos button:first-child { flex-basis: auto; white-space: nowrap; }
+  .gp-tabla .gp-acciones button:first-child, .gp-tabla .gp-acc-correos button:first-child { flex-grow: 2; }
+}
 
 /* ✏️ EMPAQUE solo para ver (no es Ulises/Johan/Jairo/Dylan/súper): los botones de cambiar quedan quietos */
 .em-page .em-tick:disabled, .em-page .em-asignar-btn:disabled, .em-page .em-b2-check:disabled, .em-page .em-mayorista:disabled { cursor: default; transform: none; opacity: .85; }
