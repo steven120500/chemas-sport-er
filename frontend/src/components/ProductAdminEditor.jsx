@@ -72,26 +72,30 @@ export default function ProductAdminEditor({
   canDelete,
   user,
 }) {
+  // 📸 El producto como estaba al abrir el editor (recién leído del servidor con el candado), congelado mientras se edita.
+  // ⚠️ Antes las casillas salían de `product` (catálogo, a veces viejo) y al guardar le devolvían al stock lo que otros ya habían vendido.
+  const [base] = useState(() => viewProduct || product || {});
+  const [edicionId] = useState(() => `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`); // 👈 para que un reintento no rebaje dos veces
   const [invMode, setInvMode] = useState("stock"); 
-  const [editedTienda, setEditedTienda] = useState(product?.tienda || {}); 
-  const [editedStock, setEditedStock] = useState(product?.stock || {}); 
-  const [editedBodega, setEditedBodega] = useState(product?.bodega || {}); 
+  const [editedTienda, setEditedTienda] = useState(base?.tienda || {}); 
+  const [editedStock, setEditedStock] = useState(base?.stock || {}); 
+  const [editedBodega, setEditedBodega] = useState(base?.bodega || {}); 
   
-  const [editedName, setEditedName] = useState(product?.name || "");
-  const [editedPrice, setEditedPrice] = useState(product?.price ?? 0);
-  const [editedDiscountPrice, setEditedDiscountPrice] = useState(product?.discountPrice ?? 0);
-  const [editedType, setEditedType] = useState(product?.type || "Player");
+  const [editedName, setEditedName] = useState(base?.name || "");
+  const [editedPrice, setEditedPrice] = useState(base?.price ?? 0);
+  const [editedDiscountPrice, setEditedDiscountPrice] = useState(base?.discountPrice ?? 0);
+  const [editedType, setEditedType] = useState(base?.type || "Player");
   
-  const [editedHidden, setEditedHidden] = useState(product?.hidden || false);
-  const [editedIsMundial2026, setEditedIsMundial2026] = useState(product?.isMundial2026 || false);
-  const [editedIsTemporada2627, setEditedIsTemporada2627] = useState(product?.isTemporada2627 || false);
+  const [editedHidden, setEditedHidden] = useState(base?.hidden || false);
+  const [editedIsMundial2026, setEditedIsMundial2026] = useState(base?.isMundial2026 || false);
+  const [editedIsTemporada2627, setEditedIsTemporada2627] = useState(base?.isTemporada2627 || false);
   
   // 🔥 ESTADOS DE DORSALES DINÁMICOS 🔥
-  const [editedIsNumerable, setEditedIsNumerable] = useState(product?.isNumerable || false);
-  const [editedTeamFont, setEditedTeamFont] = useState(product?.teamFont || "barca");
+  const [editedIsNumerable, setEditedIsNumerable] = useState(base?.isNumerable || false);
+  const [editedTeamFont, setEditedTeamFont] = useState(base?.teamFont || "barca");
   const [editedDorsalOptions, setEditedDorsalOptions] = useState(() => {
-    if (Array.isArray(product?.dorsalOptions) && product.dorsalOptions.length > 0) {
-      return product.dorsalOptions.map((opt) => ({
+    if (Array.isArray(base?.dorsalOptions) && base.dorsalOptions.length > 0) {
+      return base.dorsalOptions.map((opt) => ({
         name: opt?.name || "",
         number: opt?.number || "",
         quantity: opt?.quantity ?? "",
@@ -108,7 +112,7 @@ export default function ProductAdminEditor({
   // ✍️ Impresiones como estaban al abrir el editor: el backend compara contra esto para saber qué se cambió a mano
   // (y copiarlo a la hermana Player/Fan) sin pisar ventas que pasen mientras el editor está abierto.
   const [dorsalOptionsBase] = useState(() =>
-    (Array.isArray(product?.dorsalOptions) ? product.dorsalOptions : [])
+    (Array.isArray(base?.dorsalOptions) ? base.dorsalOptions : [])
       .filter((o) => o && (o.name || o.number))
       .map((o) => ({ name: o.name || "", number: o.number || "", quantity: o.quantity ?? 0 }))
   );
@@ -126,14 +130,14 @@ export default function ProductAdminEditor({
 
   useEffect(() => {
     setLocalImages(
-      product?.images?.length
-        ? product.images.map((img) => ({ src: typeof img === "string" ? img : img.url, isNew: false }))
+      base?.images?.length
+        ? base.images.map((img) => ({ src: typeof img === "string" ? img : img.url, isNew: false }))
         : [
-            ...(product?.imageSrc ? [{ src: product.imageSrc, isNew: false }] : []),
-            ...(product?.imageSrc2 ? [{ src: product.imageSrc2, isNew: false }] : []),
+            ...(base?.imageSrc ? [{ src: base.imageSrc, isNew: false }] : []),
+            ...(base?.imageSrc2 ? [{ src: base.imageSrc2, isNew: false }] : []),
           ]
     );
-  }, [product]);
+  }, [base]);
 
   const isNino = editedType === "Niño";
   const isBalon = editedType === "Balón" || editedType === "Balones";
@@ -198,9 +202,9 @@ export default function ProductAdminEditor({
 
   const getInventoryChanges = () => {
     const changes = [];
-    const baseTienda = viewProduct?.tienda || product?.tienda || {};
-    const baseStock = viewProduct?.stock || product?.stock || {};
-    const baseBodega = viewProduct?.bodega || product?.bodega || {};
+    const baseTienda = base?.tienda || {};
+    const baseStock = base?.stock || {};
+    const baseBodega = base?.bodega || {};
 
     tallasVisibles.forEach((size) => {
       const oldTienda = parseInt(baseTienda[size] ?? 0, 10);
@@ -221,9 +225,9 @@ export default function ProductAdminEditor({
   // 🔑 Llaveros y LEGO también abren la venta (se registran y van a empaque); llaveros y LEGO no comisionan (utils/comisionable.js)
   const checkHasDeduction = () => {
     let decreased = false;
-    const baseTienda = viewProduct?.tienda || product?.tienda || {};
-    const baseStock = viewProduct?.stock || product?.stock || {};
-    const baseBodega = viewProduct?.bodega || product?.bodega || {};
+    const baseTienda = base?.tienda || {};
+    const baseStock = base?.stock || {};
+    const baseBodega = base?.bodega || {};
 
     tallasVisibles.forEach((size) => {
       if (parseInt(baseTienda[size] ?? 0, 10) > parseInt(editedTienda?.[size] ?? 0, 10)) decreased = true;
@@ -235,9 +239,9 @@ export default function ProductAdminEditor({
 
   // Cuántas camisetas se están rebajando (sumando Tienda, Bodega 1 y Bodega 2)
   const contarUnidadesRebajadas = () => {
-    const baseTienda = viewProduct?.tienda || product?.tienda || {};
-    const baseStock = viewProduct?.stock || product?.stock || {};
-    const baseBodega = viewProduct?.bodega || product?.bodega || {};
+    const baseTienda = base?.tienda || {};
+    const baseStock = base?.stock || {};
+    const baseBodega = base?.bodega || {};
     let n = 0;
     tallasVisibles.forEach((size) => {
       [[baseTienda, editedTienda], [baseStock, editedStock], [baseBodega, editedBodega]].forEach(([antes, ahora]) => {
@@ -298,11 +302,13 @@ export default function ProductAdminEditor({
         tienda: cleanTienda, 
         stock: cleanStock,   
         bodega: cleanBodega, 
+        inventarioBase: { tienda: clean(base?.tienda), stock: clean(base?.stock), bodega: clean(base?.bodega) }, // 👈 el backend aplica solo la diferencia
+        edicionId,
         images: localImages.map((i) => i?.src).filter(Boolean),
         imageSrc: typeof localImages[0]?.src === "string" ? localImages[0].src : null,
         imageSrc2: typeof localImages[1]?.src === "string" ? localImages[1].src : null,
         imageAlt: editedName.trim(), 
-        hidden: Boolean(user?.isSuperUser) ? editedHidden : (product?.hidden || false), 
+        hidden: Boolean(user?.isSuperUser) ? editedHidden : (base?.hidden || false), 
         isMundial2026: editedIsMundial2026,
         isTemporada2627: editedIsTemporada2627, 
         
@@ -321,9 +327,9 @@ export default function ProductAdminEditor({
       };
       
       let tiendaModificada = [];
-      const tiendaVieja = viewProduct?.tienda || product?.tienda || {};
-      const stockViejo = viewProduct?.stock || product?.stock || {};
-      const bodegaVieja = viewProduct?.bodega || product?.bodega || {};
+      const tiendaVieja = base?.tienda || {};
+      const stockViejo = base?.stock || {};
+      const bodegaVieja = base?.bodega || {};
       
       if (tallasVisibles.some((size) => parseInt(tiendaVieja[size] ?? 0, 10) !== parseInt(cleanTienda[size] ?? 0, 10))) tiendaModificada.push("Tienda");
       if (tallasVisibles.some((size) => parseInt(stockViejo[size] ?? 0, 10) !== parseInt(cleanStock[size] ?? 0, 10))) tiendaModificada.push("Bodega 1");
@@ -340,6 +346,7 @@ export default function ProductAdminEditor({
         if (res.status === 413) throw new Error("La foto es demasiado pesada.");
         if (res.status === 409) {
           const data = await res.json().catch(() => ({}));
+          if (data.code) throw Object.assign(new Error(data.error), { delServidor: true }); // ya no alcanza el stock / ya se había guardado
           const err = new Error("Bloqueado");
           err.lockedBy = data.lockedBy;
           throw err;
@@ -369,7 +376,9 @@ export default function ProductAdminEditor({
 
     } catch (err) {
       console.error("Error al guardar:", err);
-      if (err.message === "Bloqueado") {
+      if (err.delServidor) {
+        toast.error(err.message, { autoClose: 9000 });
+      } else if (err.message === "Bloqueado") {
         toast.error(`No se guardó: ${err.lockedBy || "otro usuario"} tiene abierta esta camiseta. Cancelá la edición y volvé a entrar cuando termine.`);
       } else {
         toast.error(err.message === "La foto es demasiado pesada." ? "La foto pesa mucho. Intenta subir una más ligera." : "Error al procesar datos");

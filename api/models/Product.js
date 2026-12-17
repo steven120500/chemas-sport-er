@@ -157,7 +157,9 @@ const productSchema = new mongoose.Schema(
     lockedAt: { 
       type: Date, 
       default: null 
-    }
+    },
+    // Últimas ediciones guardadas (edicionId del editor): un reintento no vuelve a rebajar. No sale en las consultas.
+    edicionesAplicadas: { type: [String], default: undefined, select: false }
   },
   { timestamps: true }
 );

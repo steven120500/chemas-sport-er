@@ -470,8 +470,8 @@ export default function ProductScreen({
         setLoading(false);
         return;
       }
+      if (data.product) setViewProduct(data.product); // 👈 antes de abrir: el editor arranca con este stock (el del servidor)
       setIsEditing(true);
-      if (data.product) setViewProduct(data.product);
     } catch (err) {
       // 👈 fetch solo falla así cuando el celular no llega al servidor (internet, VPN, bloqueador, Private Relay)
       console.error("Error al verificar bloqueo:", err);

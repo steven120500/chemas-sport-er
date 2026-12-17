@@ -113,6 +113,37 @@ function sanitizeInv(obj) {
   return clean;
 }
 
+/* 📦 STOCK POR DIFERENCIA: el editor manda lo que escribió y cómo estaba al abrirlo (inventarioBase). Solo se aplica la
+   diferencia sobre lo que hay AHORA en la BD ($inc), así un editor con datos viejos no pisa las ventas de otros. */
+const UBICACIONES = [['tienda', 'Tienda'], ['stock', 'Bodega 1'], ['bodega', 'Bodega 2']];
+function leerObjeto(v) {
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return null; } }
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+}
+/** → [{ campo, etiqueta, talla, delta }] o null si el frontend es viejo (no manda inventarioBase) */
+function leerDiferencias(body) {
+  const base = leerObjeto(body.inventarioBase);
+  if (!base) return null;
+  const out = [];
+  for (const [campo, etiqueta] of UBICACIONES) {
+    const enviado = leerObjeto(body[campo]);
+    if (!enviado) continue;
+    const nuevo = sanitizeInv(enviado);
+    const antes = sanitizeInv(leerObjeto(base[campo]));
+    for (const talla of new Set([...Object.keys(antes), ...Object.keys(nuevo)])) {
+      const delta = (nuevo[talla] ?? 0) - (antes[talla] ?? 0);
+      if (delta && !/[.$]/.test(talla)) out.push({ campo, etiqueta, talla, delta });
+    }
+  }
+  return out;
+}
+/** Inventario de una ubicación con las diferencias sumadas (signo -1 = deshacerlas) */
+function conDiferencias(inv, diferencias, campo, signo = 1) {
+  const out = { ...(inv || {}) };
+  for (const d of diferencias) if (d.campo === campo) out[d.talla] = (Number(out[d.talla]) || 0) + signo * d.delta;
+  return out;
+}
+
 async function processDorsalOptions(rawOptions) {
   let list = rawOptions;
   if (typeof list === 'string') {
@@ -296,19 +327,33 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
     if (typeof incomingTienda === 'string') {
       try { incomingTienda = JSON.parse(incomingTienda); } catch {}
     }
-    const nextTienda = incomingTienda ? sanitizeInv(incomingTienda) : prev.tienda;
+    const diferencias = leerDiferencias(req.body); // null = frontend viejo (manda solo los totales)
+    const nextTienda = diferencias ? conDiferencias(prev.tienda, diferencias, 'tienda') : incomingTienda ? sanitizeInv(incomingTienda) : prev.tienda;
 
     let incomingStock = req.body.stock;
     if (typeof incomingStock === 'string') {
       try { incomingStock = JSON.parse(incomingStock); } catch {}
     }
-    const nextStock = incomingStock ? sanitizeInv(incomingStock) : prev.stock;
+    const nextStock = diferencias ? conDiferencias(prev.stock, diferencias, 'stock') : incomingStock ? sanitizeInv(incomingStock) : prev.stock;
 
     let incomingBodega = req.body.bodega;
     if (typeof incomingBodega === 'string') {
       try { incomingBodega = JSON.parse(incomingBodega); } catch {}
     }
-    const nextBodega = incomingBodega ? sanitizeInv(incomingBodega) : prev.bodega;
+    const nextBodega = diferencias ? conDiferencias(prev.bodega, diferencias, 'bodega') : incomingBodega ? sanitizeInv(incomingBodega) : prev.bodega;
+
+    // 🚫 Ya no alcanza (otro la vendió antes): se avisa antes de subir fotos o tocar nada
+    const noAlcanza = (p) => {
+      const d = (diferencias || []).find((x) => x.delta < 0 && (Number(p?.[x.campo]?.[x.talla]) || 0) + x.delta < 0);
+      if (!d) return null;
+      const hay = Number(p?.[d.campo]?.[d.talla]) || 0;
+      return { code: 'SIN_STOCK', error: `No se guardó: en ${d.etiqueta} talla ${d.talla} ${hay === 1 ? 'queda 1' : `quedan ${hay}`} y estás rebajando ${-d.delta}. Cancelá la edición y volvé a entrar.` };
+    };
+    const edicionId = diferencias ? String(req.body.edicionId || '').slice(0, 60) : '';
+    const YA_GUARDADA = { code: 'YA_GUARDADA', error: 'Ese cambio ya se había guardado. Cancelá la edición y volvé a entrar para ver cómo quedó.' };
+    if (edicionId && await Product.exists({ _id: prev._id, edicionesAplicadas: edicionId })) return res.status(409).json(YA_GUARDADA);
+    const falta = noAlcanza(prev);
+    if (falta) return res.status(409).json(falta);
 
     let restadas = 0;
     
@@ -423,11 +468,28 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
       : '';
 
     // Ahora sí guardamos el producto principal ya con su dorsal rebajado
-    const updated = await Product.findByIdAndUpdate(
-      req.params.id,
-      { $set: update },
-      { new: true, runValidators: true }
-    );
+    const filtro = { _id: req.params.id };
+    const operacion = { $set: update };
+    if (diferencias) {
+      // 👈 Atómico: suma/resta sobre lo que haya en ese instante y solo si alcanza
+      delete update.tienda;
+      delete update.stock;
+      delete update.bodega;
+      for (const { campo, talla, delta } of diferencias) {
+        operacion.$inc = { ...operacion.$inc, [`${campo}.${talla}`]: delta };
+        if (delta < 0) filtro[`${campo}.${talla}`] = { $gte: -delta };
+      }
+      if (edicionId) {
+        filtro.edicionesAplicadas = { $ne: edicionId };
+        operacion.$push = { edicionesAplicadas: { $each: [edicionId], $slice: -20 } };
+      }
+    }
+    const updated = await Product.findOneAndUpdate(filtro, operacion, { new: true, runValidators: true });
+    if (!updated) {
+      const ahora = await Product.findById(req.params.id).lean();
+      if (!ahora) return res.status(404).json({ error: 'Producto no encontrado' });
+      return res.status(409).json(noAlcanza(ahora) || YA_GUARDADA);
+    }
 
     if (esVenta) {
       updated.popularCountHistory.push({ date: new Date().toISOString(), quantity: restadas });
@@ -475,7 +537,11 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
       const quedanFotos = (updatedObj.images || []).length > 0;
       if (removed.length && quedanFotos) destroyIfUnused(removed, { excludeProductId: prev._id }).catch(() => {});
     }
-    const changes = diffProduct(prev, updatedObj);
+    // 📜 Con diferencias, el "antes" del historial es el real (lo que había justo al guardar)
+    const prevReal = diferencias
+      ? { ...prev, ...Object.fromEntries(UBICACIONES.map(([campo]) => [campo, conDiferencias(updatedObj[campo], diferencias, campo, -1)])) }
+      : prev;
+    const changes = diffProduct(prevReal, updatedObj);
     // ✍️ Impresiones cambiadas a mano (antes no quedaban en el historial)
     if (cambiosDorsal && updated.isNumerable) {
       const et = (o) => `${String(o.name || '').toUpperCase()} #${o.number}`;
@@ -490,7 +556,9 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
 
     let detalleText = '';
     
-    if (esVenta && req.body.details) {
+    if (esVenta && diferencias) {
+      detalleText = `[ID:${prev._id}] | ${diferencias.map((d) => `${d.etiqueta} [${d.talla}]: ${prevReal[d.campo][d.talla]} -> ${Number(updatedObj[d.campo]?.[d.talla]) || 0}`).join(' | ')}`;
+    } else if (esVenta && req.body.details) {
       detalleText = req.body.details.replace(/👤 Cliente:\s*[^|]+\|\s*/gi, "").trim();
     } else if (changes.length) {
       detalleText = changes.join(' | ');
