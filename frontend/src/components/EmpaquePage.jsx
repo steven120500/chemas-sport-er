@@ -919,7 +919,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                           {quitar && abierto && puedeEditar && (
                             <button type="button" className="em-mini is-red" onClick={() => accion(() => api(`/${e._id}/quitada`, { method: "POST", body: { itemId: it._id } }), "Listo, ya no está en el paquete")}>Ya la saqué</button>
                           )}
-                          {!anulada && abierto && puedeEditar && (!diaCerrado || (e.entregaEl && e.entregaEl > hoy)) && (
+                          {!anulada && abierto && puedeEditar && (isSuperUser || !diaCerrado || (e.entregaEl && e.entregaEl > hoy)) && ( /* 👑 el súper saca aunque haya pasado el cierre */
                             sacando === it._id ? (
                               <span className="em-confirm">
                                 <button type="button" className="em-mini is-red" onClick={() => { setSacando(""); accion(() => api(`/${e._id}/items/${it._id}`, { method: "DELETE" }), "Camiseta sacada del empaque (la venta sigue igual)"); }}>Sacar</button>

@@ -541,7 +541,7 @@ router.delete('/:id/items/:itemId', requireEmpaque, async (req, res) => {
     const config = await leerConfigEmpaque();
     const { corte, cerrado, hoy } = config;
     const mayoristaFuturo = e.entregaEl && e.entregaEl > hoy; // 🗓️ todavía no es su día: se puede cambiar
-    if (cerrado && !mayoristaFuturo && new Date(it.agregadoAt) < corte) return res.status(409).json({ error: 'Ya pasó la hora de cierre: no se puede cambiar.' });
+    if (cerrado && !mayoristaFuturo && !req.user?.isSuperUser && new Date(it.agregadoAt) < corte) return res.status(409).json({ error: 'Ya pasó la hora de cierre: no se puede cambiar.' });
     const nombre = `${it.camiseta}${it.talla ? ` ${it.talla}` : ''}`;
     const webIndex = it.webIndex;
     // ❌ Ya estaba alistada: queda como "QUITAR DEL PAQUETE" (Con cambios) hasta que toquen "Ya la saqué".
