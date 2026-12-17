@@ -564,7 +564,9 @@ export default function EmpaquePage({ user, isSuperUser }) {
         .join(" ").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
       return palabras.every((p) => t.includes(p));
     });
-    return [...filtrados].sort((a, b) => (tab === "mayoristas" && !palabras.length ? String(a.entregaEl).localeCompare(String(b.entregaEl)) : 0) || (a.numero || 0) - (b.numero || 0));
+    // 🔎 Buscando: del más nuevo al más viejo (el número es consecutivo). Sin buscar: en orden de número.
+    if (palabras.length) return [...filtrados].sort((a, b) => (b.numero || 0) - (a.numero || 0));
+    return [...filtrados].sort((a, b) => (tab === "mayoristas" ? String(a.entregaEl).localeCompare(String(b.entregaEl)) : 0) || (a.numero || 0) - (b.numero || 0));
   }, [tab, lista, conCamisetas, entregados, palabrasQ, diaVer, hoy, esDeQuien]);
 
   // ⎋ Escape cierra la foto grande
@@ -734,7 +736,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
           </div>
           {/* 📱 En celular las pestañas son una barra flotante abajo (como en Pedidos) */}
           {buscandoTodo && (
-            <p className="em-busca-todo">🔎 Buscando en <b>todos los días y todas las pestañas</b>{via !== "todas" || quien !== "todos" || creador !== "todos" ? " (con los filtros de arriba)" : ""} · {visibles.length} {visibles.length === 1 ? "empaque" : "empaques"}</p>
+            <p className="em-busca-todo">🔎 Buscando en <b>todos los días y todas las pestañas</b>{via !== "todas" || quien !== "todos" || creador !== "todos" ? " (con los filtros de arriba)" : ""}, del más nuevo al más viejo · {visibles.length} {visibles.length === 1 ? "empaque" : "empaques"}</p>
           )}
           <div className="em-tabs" role="tablist">
             {TABS.map((t) => (
