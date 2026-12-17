@@ -377,13 +377,21 @@ export default function ProductScreen({
     return availableDorsals[Number(selectedDorsalIndex)] || null;
   }, [selectedDorsalIndex, availableDorsals]);
 
+  // 👇 Llega un producto nuevo de afuera (otra venta por socket, recarga del catálogo):
+  // se actualiza lo que se ve, pero nunca se cierra ni se reinicia el editor abierto
+  // (el editor arranca con su propia foto del stock y guarda solo la diferencia).
+  const productId = product?._id || product?.id;
   useEffect(() => {
-    setViewProduct(product);
+    if (!isEditing) setViewProduct(product);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product]);
+
+  useEffect(() => {
     setIdx(0);
-    setSelectedSize(""); 
+    setSelectedSize("");
     setSelectedDorsalIndex("");
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [product]);
+  }, [productId]);
 
   useEffect(() => {
     const currentId = product?._id || product?.id;
@@ -481,6 +489,7 @@ export default function ProductScreen({
   };
 
   const handleCancelEditClick = () => {
+    setViewProduct(product); // 👈 lo más nuevo que llegó mientras se editaba
     setIsEditing(false);
     unlockProduct();
   };

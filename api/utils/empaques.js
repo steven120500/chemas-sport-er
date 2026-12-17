@@ -213,9 +213,9 @@ export async function agregarVentasAEmpaque({ destino = {}, logs = [], por = '',
     empaque.entregaEl = cfg.cerrado ? cierreDesde(ymdMas(cfg.hoy, 1), cfg.dias, cfg.horaNormal).dia : cfg.hoy;
   }
 
-  // 🔴 Si el empaque ya se estaba alistando (o ya tiene guía), lo que entra va marcado como NUEVA
-  const r = resumenEmpaque(empaque);
-  const marcarNueva = empaque.items.length > 0 && (r.alistadas > 0 || Boolean(empaque.guia?.numero));
+  // 🔴 Todo lo que entra a un empaque que ya existía va marcado como NUEVA (rojo, "Con cambios"), sea lo que sea
+  //    (pedido del dueño, dic-2026: un cambio del cliente entraba sin avisar si no había nada alistado ni guía).
+  const marcarNueva = !empaque.isNew;
   const ahora = new Date();
   filas.forEach((f) => empaque.items.push({ ...f, agregadoAt: ahora, nueva: marcarNueva }));
   empaque.cambioAt = ahora;

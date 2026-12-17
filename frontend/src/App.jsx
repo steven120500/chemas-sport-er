@@ -139,7 +139,7 @@ function ProductDetailWrapper({ products, loadingProducts, onClose, onUpdate, us
 
   return (
     <ProductScreen
-      key={`${getPid(localProduct)}-${localProduct.updatedAt || ''}`}
+      key={getPid(localProduct)} // 👈 solo el id: con updatedAt, cada venta de otro remontaba la pantalla y cerraba el editor/modal abierto
       product={localProduct}
       onClose={onClose}
       onUpdate={onUpdate}
