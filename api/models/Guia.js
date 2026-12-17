@@ -16,6 +16,7 @@ const guiaSchema = new mongoose.Schema({
   detalleCambio: { type: String, default: "" }, // qué devuelve el cliente (sale en la guía)
   comentarios: { type: String, default: "" },
   fechaEntrega: { type: String, default: "" }, // 📅 YYYY-MM-DD (opcional), sale grande en el centro de la guía
+  creadoPor: { type: String, default: "" }, // 🙋 usuario que la hizo (solo esa persona o el súper la editan); vacío = guía vieja
   fechaYMD: { type: String, required: true }, // Formato YYYY-MM-DD para el calendario
   fecha: { type: String, required: true }     // Fecha y hora formateada
 }, { timestamps: true });

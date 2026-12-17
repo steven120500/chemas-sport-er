@@ -267,9 +267,7 @@ export default function GuiasPage() {
         body: JSON.stringify(nuevaGuia)
       });
       const data = await res.json();
-      if (data && data._id) {
-        nuevaGuia._id = data._id;
-      }
+      if (data?.guia?._id) Object.assign(nuevaGuia, data.guia); // 👈 con su _id, para que al editarla se guarde en el servidor
 
       setGuias((prev) => [nuevaGuia, ...prev]);
       setFechaFiltro(fechaYMD);
@@ -324,6 +322,7 @@ export default function GuiasPage() {
 
   // 🔥 EDICIÓN RÁPIDA CELDA POR CELDA CON LÁPIZ
   const iniciarEdicionCelda = (g, field) => {
+    if (g.puedeEditar === false) return; // 🔑 solo quien la creó o el súper (lo decide el backend)
     const rowId = g._id || g.id;
     setEditingCell({ rowId, field });
     setTempValue(g[field] !== undefined ? String(g[field]) : "");
@@ -997,7 +996,7 @@ export default function GuiasPage() {
                     Listado de Guías
                   </h2>
                   <p className="text-xs text-zinc-500 font-medium mt-0.5">
-                    Haz clic en el lápiz al lado de cualquier dato (incluyendo Raspa) para editarlo directamente en la tabla.
+                    Tocá el lápiz al lado de cualquier dato (incluyendo Raspa) para editarlo. Solo podés editar las guías que creaste vos.
                   </p>
                 </div>
 
@@ -1057,7 +1056,7 @@ export default function GuiasPage() {
                           const isEditingField = (field) => editingCell && editingCell.rowId === rowId && editingCell.field === field;
 
                           return (
-                            <tr key={rowId} className="hover:bg-zinc-50/80 transition-colors">
+                            <tr key={rowId} className={`hover:bg-zinc-50/80 transition-colors ${g.puedeEditar === false ? "gp-ajena" : ""}`}>
                               
                               {/* GUÍA / HORA */}
                               <td className="gp-c-guia py-4 px-3 whitespace-nowrap">
@@ -1067,6 +1066,7 @@ export default function GuiasPage() {
                                 <span className="text-[10px] text-zinc-400 font-bold">
                                   {g.fecha}
                                 </span>
+                                {g.creadoPor && <span className="text-[10px] text-zinc-400 font-bold block">Creada por {g.creadoPor}</span>}
                               </td>
 
                               {/* NOMBRE (EDITABLE CON LÁPIZ) */}

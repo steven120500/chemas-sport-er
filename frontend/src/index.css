@@ -5358,6 +5358,9 @@ button.em-b2-check.is-on { background: #16a34a; border-color: #16a34a; color: #f
 /* 🚚 /guias: la columna de Acciones (PDF, térmica, empaque) siempre a la vista aunque la tabla se deslice */
 .gp-acciones { position: sticky; right: 0; background: #fff; box-shadow: -8px 0 12px -10px rgba(0,0,0,.25); z-index: 1; }
 
+/* 🔑 Guía de otra persona: sin lápices (solo la edita quien la creó o el súper usuario) */
+.gp-tabla tr.gp-ajena td button[title^="Editar"] { display: none; }
+
 /* 📱 /guias en celular: cada guía es una tarjeta (antes la columna fija de Acciones tapaba los datos) */
 @media (hover: none) { .gp-tabla td .group button, .gp-tabla td [class*="group/"] button { opacity: 1; } } /* sin mouse no hay hover: los lápices siempre visibles */
 @media (max-width: 767px) {
