@@ -809,7 +809,9 @@ router.get('/', async (req, res) => {
       ]));
     }
 
-    const projection = 'name price discountPrice type imageSrc images tienda stock bodega createdAt isPopular hidden popularCountHistory isMundial2026 isTemporada2627 isNumerable teamFont dorsalOptions lockedBy';
+    // ⚡ Sin popularCountHistory (dic-2026): es una fila por cada venta, era ~75% del peso del catálogo y la página no lo usa
+    //    (el backend lo sigue guardando y usando para "Populares").
+    const projection = 'name price discountPrice type imageSrc images tienda stock bodega createdAt isPopular hidden isMundial2026 isTemporada2627 isNumerable teamFont dorsalOptions lockedBy';
     const sortOptions = sortParam === 'desc' ? { _id: -1 } : { name: 1 };
 
     const consultar = () => Promise.all([

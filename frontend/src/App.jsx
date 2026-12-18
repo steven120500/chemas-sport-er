@@ -355,10 +355,8 @@ function MainApp() {
         user?.roles?.includes("add") ||
         user?.roles?.includes("delete");
 
-      let pageN = 1;
       const pageSize = 100; // El backend permite máximo 100 por página
-      const acc = [];
-      while (true) {
+      const pedir = async (pageN) => {
         const params = new URLSearchParams({
           page: String(pageN),
           limit: String(pageSize),
@@ -369,13 +367,17 @@ function MainApp() {
           cache: 'no-store',
         });
         if (!res.ok) throw new Error("HTTP " + res.status);
-        const json = await res.json();
-        const items = Array.isArray(json?.items) ? json.items : [];
-        acc.push(...items);
-        if (!json.total || acc.length >= json.total || items.length === 0) break;
-        pageN += 1;
-      }
-      setAllProductsForCounts(acc);
+        return res.json();
+      };
+      // ⚡ La 1ra dice cuántas hay; las demás se piden todas a la vez (antes una detrás de otra)
+      const primera = await pedir(1);
+      const acc = Array.isArray(primera?.items) ? [...primera.items] : [];
+      const paginas = primera?.total ? Math.min(40, Math.ceil(primera.total / pageSize)) : 1;
+      const resto = await Promise.all(Array.from({ length: Math.max(0, paginas - 1) }, (_, i) => pedir(i + 2)));
+      resto.forEach((json) => acc.push(...(Array.isArray(json?.items) ? json.items : [])));
+      // por si entró/salió un producto mientras tanto: sin repetidos
+      const vistos = new Set();
+      setAllProductsForCounts(acc.filter((p) => { const id = getPid(p); if (vistos.has(id)) return false; vistos.add(id); return true; }));
     } catch {
       setAllProductsForCounts([]);
     }
