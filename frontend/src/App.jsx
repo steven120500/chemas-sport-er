@@ -968,7 +968,7 @@ function MainApp() {
         {/* 🛒 Panel del carrito (stock y precio en vivo del catálogo) */}
         <CartDrawer products={allProductsForCounts.length > 0 ? allProductsForCounts : products} />
         {/* ⚠️ Camisetas de mis empaques que no se encontraron (con botón para cambiarlas por otra) */}
-        {user && !soloSinpes && <NoEncontradasBurbuja user={user} products={allProductsForCounts.length > 0 ? allProductsForCounts : products} />}
+        {user && !soloSinpes && <NoEncontradasBurbuja user={user} products={allProductsForCounts /* 👈 solo el catálogo completo: `products` es una página y el buscador de "Cambiar por otra" no encontraba */} />}
         {/* El WhatsApp para clientes no se muestra en las páginas de administración */}
         {!anyModalOpen && !['/tienda', '/comisiones', '/guias', '/history', '/admin', '/checkout', '/checkout/resultado', '/ventas-web', '/sinpes', '/empaque'].includes(location.pathname) && <FloatingWhatsapp />}
 
