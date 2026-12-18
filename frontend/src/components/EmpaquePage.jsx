@@ -6,7 +6,7 @@
 // 🗓️ Selector de día: cada día va del cierre del día anterior al cierre de ese día (lo de antes del cierre anterior ya no sale).
 // 🧑‍🔧 Cada empaque nuevo se reparte solo por turnos (uno para Ulises, uno para Johan: EMPAQUE_EMPACADORES); todos ven todo
 //    y arriba se filtra Todos / Ulises / Johan. En la tarjeta se puede pasar al otro.
-// 📋 Las tarjetas van en orden de número (el más viejo primero), así no saltan cuando algo cambia.
+// 📋 Las tarjetas van en orden de número, del más nuevo al más viejo (no saltan cuando algo cambia).
 // 🏬 Burbujas Bodega 1 / Bodega 2 / Tienda: lo que hay que traer de cada lugar (sin alistar) en la tanda del día que se ve.
 //    Cada camiseta trae un check "ya se trajo" (`item.traida`, solo se ve en las burbujas); el número cuenta las que faltan traer.
 // ⚠️ Estilos en index.css (sección "EMPAQUE", clases em-*). Datos: /api/empaques (routes/empaquesRoutes.js).
@@ -574,7 +574,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
     return c;
   }, [conCamisetas, diaVer, hoy, esDeQuien]);
 
-  // 📋 Siempre en orden de número (el más viejo primero); mayoristas por día de entrega
+  // 📋 Siempre en orden de número (el más nuevo primero); mayoristas por día de entrega
   const palabrasQ = useMemo(() => q.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/\s+/).filter(Boolean), [q]);
   const buscandoTodo = palabrasQ.length > 0;
   // 🔎 Buscando: además de lo cargado, se le pregunta al servidor por TODOS los abiertos (cualquier día), con una pausa
@@ -612,9 +612,9 @@ export default function EmpaquePage({ user, isSuperUser }) {
         .join(" ").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
       return palabras.every((p) => t.includes(p));
     });
-    // 🔎 Buscando: del más nuevo al más viejo (el número es consecutivo). Sin buscar: en orden de número.
+    // 🔎 Siempre del más nuevo al más viejo (el número es consecutivo; dic-2026, pedido del dueño). Mayoristas: por día de entrega y luego igual.
     if (palabras.length) return [...filtrados].sort((a, b) => (b.numero || 0) - (a.numero || 0));
-    return [...filtrados].sort((a, b) => (tab === "mayoristas" ? String(a.entregaEl).localeCompare(String(b.entregaEl)) : 0) || (a.numero || 0) - (b.numero || 0));
+    return [...filtrados].sort((a, b) => (tab === "mayoristas" ? String(a.entregaEl).localeCompare(String(b.entregaEl)) : 0) || (b.numero || 0) - (a.numero || 0));
   }, [tab, lista, encontrados, conCamisetas, entregados, palabrasQ, diaVer, hoy, esDeQuien]);
 
   // ⎋ Escape cierra la foto grande

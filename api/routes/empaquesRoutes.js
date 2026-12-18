@@ -215,13 +215,23 @@ router.get('/sugerencias', async (req, res) => {
     const palabras = q.split(' ').filter((p) => p.length >= 2);
     if (!palabras.length && !paraGuia) return res.json([]);
     await entregarMayoristasListos(req.app.get('io')); // ✅ un mayorista que ya salió no se ofrece
-    const todos = await Empaque.find({ estado: 'Abierto' }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, entregaEl: 1, apartado: 1, items: 1, guia: 1, cambioAt: 1, createdAt: 1, empacador: 1 }).lean();
+    // ⚡ Dos pasos (dic-2026, antes cargaba TODOS los abiertos con camisetas y guías, ~1,2 MB, en cada búsqueda):
+    //    1) liviano (sin camisetas): los que coinciden con el nombre (sin nombre, para guía: los que no tienen guía);
+    //    2) completo (sin guia.datos) solo de esos. Mismo resultado: el filtro de abajo es igual que antes.
+    const coincidenCon = (clienteNorm) => {
+      const suyas = (clienteNorm || '').split(' ');
+      return palabras.filter((p) => suyas.some((s) => s.startsWith(p) || p.startsWith(s))).length;
+    };
+    const livianos = await Empaque.find({ estado: 'Abierto' }, { clienteNorm: 1, 'guia.numero': 1 }).lean();
+    const ids = livianos.filter((e) => (palabras.length ? coincidenCon(e.clienteNorm) > 0 : !e.guia?.numero)).map((e) => e._id);
+    const todos = ids.length
+      ? await Empaque.find({ _id: { $in: ids } }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, entregaEl: 1, apartado: 1, items: 1, 'guia.tipo': 1, 'guia.numero': 1, cambioAt: 1, createdAt: 1, empacador: 1 }).lean()
+      : [];
     const config = await leerConfigEmpaque();
     const abiertos = todos.filter((e) => (paraGuia ? saleHoyEnEmpaque(e, config) : aceptaVentas(e, config)));
     const puntuados = abiertos
       .map((e) => {
-        const suyas = (e.clienteNorm || '').split(' ');
-        const coinciden = palabras.filter((p) => suyas.some((s) => s.startsWith(p) || p.startsWith(s))).length;
+        const coinciden = coincidenCon(e.clienteNorm);
         return { e, coinciden, puntos: e.clienteNorm === q && q ? 100 : coinciden };
       });
     // 🔎 Si alguno trae TODAS las palabras ("jose brice" → José … Briceño), solo esos; si no, los que traen alguna
