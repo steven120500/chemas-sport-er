@@ -47,6 +47,7 @@ function CambiarPor({ fila, products, onListo, onCancelar }) {
   const [q, setQ] = useState(sinCategoria(fila.item.camiseta));
   const [prod, setProd] = useState(null);
   const [sel, setSel] = useState(null); // { talla, ubicacion }
+  const [dorsalIdx, setDorsalIdx] = useState(""); // 👕 "" = lisa; si no, índice en prod.dorsalOptions
   const [guardando, setGuardando] = useState(false);
 
   const resultados = useMemo(() => {
@@ -68,15 +69,35 @@ function CambiarPor({ fila, products, onListo, onCancelar }) {
     })).filter((u) => u.tallas.length);
   }, [prod]);
 
+  // 👕 Impresiones que quedan de la nueva (si es numerable). Se rebajan en ella y en la hermana Player/Fan.
+  const impresiones = useMemo(() => {
+    if (!prod?.isNumerable) return [];
+    return (prod.dorsalOptions || [])
+      .map((o, idx) => ({ ...o, idx }))
+      .filter((o) => (o.name || o.number) && Number(o.quantity) > 0);
+  }, [prod]);
+  const escogerProd = (p) => {
+    setProd(p);
+    setSel(null);
+    // Si la vieja llevaba impresión y la nueva la tiene, se preselecciona
+    const vieja = norm(fila.item.dorsal || "").replace(/\s+/g, "");
+    const igual = vieja && (p?.dorsalOptions || []).findIndex((o) => Number(o.quantity) > 0 && norm(`${o.name || ""} #${o.number || ""}`).replace(/\s+/g, "") === vieja);
+    setDorsalIdx(p?.isNumerable && igual >= 0 ? String(igual) : "");
+  };
+  const dorsalSel = dorsalIdx !== "" ? prod?.dorsalOptions?.[Number(dorsalIdx)] : null;
+
   const confirmar = async () => {
     if (!prod || !sel) return;
     setGuardando(true);
     try {
       await api(`/${fila.empaqueId}/cambiar-camiseta`, {
         method: "POST",
-        body: { itemId: fila.item._id, productId: prod._id || prod.id, talla: sel.talla, ubicacion: sel.ubicacion },
+        body: {
+          itemId: fila.item._id, productId: prod._id || prod.id, talla: sel.talla, ubicacion: sel.ubicacion,
+          ...(prod.isNumerable ? { dorsal: dorsalSel ? { name: dorsalSel.name || "", number: dorsalSel.number || "" } : "" } : {}),
+        },
       });
-      toast.success(`Listo: ${prod.name} (${sel.talla}) entró al empaque #${fila.numero} y se rebajó de ${sel.ubicacion}`);
+      toast.success(`Listo: ${prod.name} (${sel.talla})${dorsalSel ? ` 👕 ${String(dorsalSel.name || "").toUpperCase()} #${dorsalSel.number}` : ""} entró al empaque #${fila.numero} y se rebajó de ${sel.ubicacion}`);
       onListo();
     } catch (e) {
       toast.error(e.message);
@@ -97,7 +118,7 @@ function CambiarPor({ fila, products, onListo, onCancelar }) {
             {!products?.length && <p className="nf-vacio">Cargando el catálogo…</p>}
             {products?.length > 0 && !resultados.length && <p className="nf-vacio">No hay camisetas con ese nombre.</p>}
             {resultados.map((p) => (
-              <button type="button" key={p._id || p.id} className="nf-prod" onClick={() => { setProd(p); setSel(null); }}>
+              <button type="button" key={p._id || p.id} className="nf-prod" onClick={() => escogerProd(p)}>
                 {p.imageSrc ? <img src={cldThumb(p.imageSrc)} alt="" loading="lazy" /> : <span className="nf-img" />}
                 <span><b>{p.name}</b><small>{p.type}</small></span>
               </button>
@@ -109,7 +130,7 @@ function CambiarPor({ fila, products, onListo, onCancelar }) {
           <div className="nf-prod is-sel">
             {prod.imageSrc ? <img src={cldThumb(prod.imageSrc)} alt="" /> : <span className="nf-img" />}
             <span><b>{prod.name}</b><small>{prod.type}</small></span>
-            <button type="button" className="nf-link" onClick={() => { setProd(null); setSel(null); }}>Cambiar</button>
+            <button type="button" className="nf-link" onClick={() => { setProd(null); setSel(null); setDorsalIdx(""); }}>Cambiar</button>
           </div>
           {!opciones.length && <p className="nf-vacio">Esa camiseta no tiene stock en ningún lado.</p>}
           {opciones.map((u) => (
@@ -127,12 +148,31 @@ function CambiarPor({ fila, products, onListo, onCancelar }) {
               </div>
             </div>
           ))}
+          {prod.isNumerable && (
+            <div className="nf-ubic">
+              <span className="nf-ubic-t">👕 Impresión</span>
+              <div className="nf-tallas">
+                <button type="button" className={`nf-talla ${dorsalIdx === "" ? "is-on" : ""}`} onClick={() => setDorsalIdx("")} aria-pressed={dorsalIdx === ""}>
+                  Lisa
+                </button>
+                {impresiones.map((o) => {
+                  const on = dorsalIdx === String(o.idx);
+                  return (
+                    <button type="button" key={o.idx} className={`nf-talla ${on ? "is-on" : ""}`} onClick={() => setDorsalIdx(String(o.idx))} aria-pressed={on}>
+                      {String(o.name || "JUGADOR").toUpperCase()} #{o.number} <small>{o.quantity}</small>
+                    </button>
+                  );
+                })}
+              </div>
+              {!impresiones.length && <p className="nf-vacio">No le quedan impresiones: va lisa.</p>}
+            </div>
+          )}
         </>
       )}
       <div className="nf-acciones">
         <button type="button" className="nf-btn is-ghost" onClick={onCancelar} disabled={guardando}>Cancelar</button>
         <button type="button" className="nf-btn is-primary" onClick={confirmar} disabled={!prod || !sel || guardando}>
-          {guardando ? "Cambiando…" : sel ? `Cambiar y rebajar ${sel.talla} de ${sel.ubicacion}` : "Escogé talla y lugar"}
+          {guardando ? "Cambiando…" : sel ? `Cambiar y rebajar ${sel.talla} de ${sel.ubicacion}${dorsalSel ? ` + ${String(dorsalSel.name || "").toUpperCase()} #${dorsalSel.number}` : ""}` : "Escogé talla y lugar"}
         </button>
       </div>
     </div>

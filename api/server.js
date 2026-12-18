@@ -134,7 +134,7 @@ app.use('/api/empaques', empaquesRoutes);
 // 🧹 Borra solos los pedidos Entregados/Cancelados de hace más de 2 meses (PEDIDOS_RETENCION_DIAS)
 programarLimpiezaPedidos();
 // 📦 Borra los empaques entregados y los terminados (todo alistado) de hace más de 10 días (EMPAQUES_RETENCION_DIAS)
-programarLimpiezaEmpaques();
+programarLimpiezaEmpaques(io);
 // 🛒 Cada 5 min revisa órdenes web pendientes (por si el cliente pagó y cerró la página antes de volver)
 programarRevisionOrdenesWeb(io);
 programarLimpiezaReservas(io);

@@ -307,7 +307,8 @@ export async function sincronizarGuiaEnEmpaques(guia, por = '', io) {
  *    cuyo último movimiento (entró o se alistó una camiseta) fue hace más de 10 días. Nadie los marca "Entregado"
  *    desde que se quitó "Enviado", así que antes se quedaban abiertos para siempre y /empaque los cargaba todos.
  *  Lo que tiene algo pendiente no se borra. La venta sigue en /history, la guía en /guias y la orden en /ventas-web. */
-export async function limpiarEmpaques() {
+export async function limpiarEmpaques(io) {
+  await entregarMayoristasListos(io, null, { forzar: true });
   const limite = new Date(Date.now() - RETENCION_DIAS * 86400000);
   const r = await Empaque.deleteMany({ estado: 'Entregado', 'entregado.at': { $lt: limite } });
   if (r.deletedCount) console.log(`📦 Empaques entregados borrados (más de ${RETENCION_DIAS} días): ${r.deletedCount}`);
@@ -331,6 +332,47 @@ export async function limpiarEmpaques() {
   await limpiarGuiasPdf();
 }
 
+/** ✅ Mayoristas que ya salieron → Entregado solos (dic-2026, pedido del dueño: "ya se mandó a alistar, está listo y pasó ese día").
+ *  Antes se quedaban abiertos hasta que alguien tocaba "Entregado" y seguían saliendo en "Mandar a empaque" al vender.
+ *  Se marca si: mayorista abierto (no apartado: esos esperan a que llegue el pedido de la vendedora), todo alistado,
+ *  nada por sacar ni "no se encontró", y
+ *    - su día ya llegó (hoy o antes), o
+ *    - es "sin fecha" pero ya tiene guía (ya se mandó),
+ *  y el último movimiento (entró o se alistó una camiseta) fue antes del inicio de la tanda abierta (ya pasó el cierre de ese día). */
+let ultimaRevision = 0;
+export async function entregarMayoristasListos(io, config, { forzar = false } = {}) {
+  if (!forzar && Date.now() - ultimaRevision < 60 * 1000) return 0; // ⏱️ máx. una vez por minuto (se llama en cada búsqueda)
+  ultimaRevision = Date.now();
+  try {
+    const cfg = config || (await leerConfigEmpaque());
+    if (!cfg?.inicio) return 0;
+    const inicio = new Date(cfg.inicio).getTime();
+    const candidatos = await Empaque.find({ estado: 'Abierto', entregaEl: { $nin: ['', null] }, apartado: { $in: ['', null] } });
+    let n = 0;
+    for (const e of candidatos) {
+      const items = e.items || [];
+      const activas = items.filter((i) => !i.anulada?.at);
+      if (!activas.length || items.some(porSacar)) continue;
+      if (!activas.every((i) => i.alistado?.at && !i.noEncontrada?.at)) continue;
+      const yaSalio = esSinFechaYMD(e.entregaEl) ? Boolean(e.guia?.numero) : e.entregaEl <= cfg.hoy;
+      if (!yaSalio) continue;
+      const ultimo = Math.max(0, ...items.flatMap((i) => [i.agregadoAt, i.alistado?.at].filter(Boolean).map((d) => new Date(d).getTime())));
+      if (ultimo >= inicio) continue;
+      e.estado = 'Entregado';
+      e.entregado = { por: 'Automático', at: new Date() };
+      e.eventos.push({ texto: `Entregado solo (todo alistado y ya pasó su día${e.guia?.numero ? `, guía ${e.guia.numero}` : ''})`, por: 'Automático', at: new Date() });
+      await e.save();
+      emitirEmpaque(io, e);
+      n++;
+    }
+    if (n) console.log(`📦 Mayoristas listos pasados a Entregado: ${n}`);
+    return n;
+  } catch (err) {
+    console.error('📦 No se pudieron cerrar los mayoristas listos:', err.message);
+    return 0;
+  }
+}
+
 export async function limpiarGuiasPdf() {
   const pdfs = await EmpaqueGuiaPdf.find({ createdAt: { $lt: new Date(Date.now() - 3600000) } }, { _id: 1 }).lean();
   if (!pdfs.length) return;
@@ -343,8 +385,8 @@ export async function limpiarGuiasPdf() {
   }
 }
 
-export function programarLimpiezaEmpaques() {
-  const correr = () => limpiarEmpaques().catch((e) => console.error('📦 Limpieza de empaques:', e.message));
+export function programarLimpiezaEmpaques(io) {
+  const correr = () => limpiarEmpaques(io).catch((e) => console.error('📦 Limpieza de empaques:', e.message));
   setTimeout(correr, 60 * 1000);
   setInterval(correr, 12 * 60 * 60 * 1000);
 }

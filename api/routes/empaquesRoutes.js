@@ -13,8 +13,9 @@ import EmpaqueConfig, { cierreAntes, corteDeDia, empacadoresEmpaque, horaValida,
 import { ADMIN_ROOM } from '../utils/realtime.js';
 import { requireAuth, requireSuper } from '../middleware/auth.js';
 import { alistadoEmpaqueAOrden } from '../utils/empaqueWeb.js';
+import { esMismaImpresion, rebajarEnOpciones, rebajarEnHermanos } from '../utils/dorsales.js';
 import {
-  itemsDeVenta, siguienteEmpacador, aceptaVentas, hayQueSacar, porSacar, empaqueVacio, agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
+  itemsDeVenta, siguienteEmpacador, aceptaVentas, entregarMayoristasListos, hayQueSacar, porSacar, empaqueVacio, agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
 } from '../utils/empaques.js';
 
 const router = express.Router();
@@ -125,6 +126,7 @@ router.put('/config', async (req, res) => {
 router.get('/', async (req, res) => {
   try {
     const vista = req.query.vista === 'entregados' ? 'Entregado' : 'Abierto';
+    if (vista === 'Abierto') await entregarMayoristasListos(req.app.get('io'));
     const filtro = { estado: vista };
     const q = normCliente(req.query.q || '');
     let lista = await Empaque.find(filtro, { eventos: 0 })
@@ -190,6 +192,7 @@ router.get('/sugerencias', async (req, res) => {
     const q = normCliente(req.query.q || '');
     const palabras = q.split(' ').filter((p) => p.length >= 2);
     if (!palabras.length && !paraGuia) return res.json([]);
+    await entregarMayoristasListos(req.app.get('io')); // ✅ un mayorista que ya salió no se ofrece
     const todos = await Empaque.find({ estado: 'Abierto' }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, entregaEl: 1, apartado: 1, items: 1, guia: 1, cambioAt: 1, createdAt: 1, empacador: 1 }).lean();
     const config = await leerConfigEmpaque();
     const abiertos = todos.filter((e) => (paraGuia ? saleHoyEnEmpaque(e, config) : aceptaVentas(e, config)));
@@ -454,7 +457,9 @@ router.post('/:id/no-encontrada', async (req, res) => {
 });
 
 /* ================= 🔁 CAMBIAR UNA CAMISETA QUE NO SE ENCONTRÓ POR OTRA =================
-   POST { itemId, productId, talla, ubicacion: 'Tienda'|'Bodega 1'|'Bodega 2' } — quien creó el empaque o los de Empaque.
+   POST { itemId, productId, talla, ubicacion: 'Tienda'|'Bodega 1'|'Bodega 2', dorsal? } — quien creó el empaque o los de Empaque.
+   dorsal (si la nueva es numerable): { name, number } = esa impresión (se rebaja aquí y en la hermana Player/Fan, queda en
+   History.dorsalRefundData para que "Devolver al stock" la devuelva) · '' = lisa · sin el campo = conserva la impresión de antes.
    Rebaja 1 de la camiseta nueva (atómico, 409 si ya no hay), deja un 'ajustó stock' en el historial (no comisiona: la venta
    original sigue igual y no se devuelve, porque esa camiseta no está) y en el empaque la fila vieja se reemplaza por la nueva
    (misma hora de entrada, así sigue en la misma tanda; conserva la impresión y el webIndex). "Devolver al stock" en /history la deshace. */
@@ -475,11 +480,41 @@ router.post('/:id/cambiar-camiseta', async (req, res) => {
     const campo = CAMPO_UBIC[ubicacion];
     if (!mongoose.isValidObjectId(productId) || !campo || !talla || /[.$]/.test(talla)) return res.status(400).json({ error: 'Escogé la camiseta, la talla y de dónde sale.' });
 
+    // 👕 Impresión escogida para la nueva (solo si es numerable)
+    const pideDorsal = req.body && Object.prototype.hasOwnProperty.call(req.body, 'dorsal');
+    const d = req.body?.dorsal;
+    const impresion = d && typeof d === 'object' && (String(d.name || '').trim() || String(d.number || '').trim())
+      ? { name: String(d.name || '').trim().slice(0, 60), number: String(d.number || '').trim().slice(0, 10) } : null;
+    if (impresion) {
+      const p0 = await Product.findById(productId, { isNumerable: 1, dorsalOptions: 1 }).lean();
+      if (!p0?.isNumerable) return res.status(400).json({ error: 'Esa camiseta no lleva impresiones.' });
+      if (!(p0.dorsalOptions || []).some((o) => esMismaImpresion(o, impresion) && Number(o.quantity) > 0)) {
+        return res.status(409).json({ error: `Ya no quedan impresiones de ${impresion.name.toUpperCase()} #${impresion.number}.` });
+      }
+    }
+
     // 📉 Rebajar 1 solo si todavía hay (atómico)
     const ruta = `${campo}.${talla}`;
     const prod = await Product.findOneAndUpdate({ _id: productId, [ruta]: { $gte: 1 } }, { $inc: { [ruta]: -1 } }, { new: true });
     if (!prod) return res.status(409).json({ error: `Ya no hay de esa talla en ${ubicacion}.` });
     const ahora = Number(prod[campo]?.[talla]) || 0;
+    const io = req.app.get('io');
+
+    // 👕 Rebajar la impresión aquí y en la hermana (Player ↔ Fan); si justo se acabó, se devuelve la camiseta
+    let descontados = [];
+    if (impresion) {
+      const opciones = (prod.dorsalOptions || []).map((o) => (o.toObject ? o.toObject() : { ...o }));
+      const aqui = rebajarEnOpciones(opciones, [impresion]);
+      if (!aqui.length) {
+        await Product.updateOne({ _id: prod._id }, { $inc: { [ruta]: 1 } });
+        return res.status(409).json({ error: `Ya no quedan impresiones de ${impresion.name.toUpperCase()} #${impresion.number}.` });
+      }
+      prod.dorsalOptions = opciones;
+      prod.markModified('dorsalOptions');
+      await prod.save();
+      descontados = [...aqui.map((h) => ({ productId: String(prod._id), ...h })), ...(await rebajarEnHermanos(prod, [impresion], io))];
+    }
+    const textoDorsal = impresion ? ` | 👕 Dorsal Impreso: ${impresion.name.toUpperCase()} #${impresion.number}` : '';
 
     const vieja = `${it.camiseta}${it.talla ? ` (${it.talla})` : ''}${it.ubicacion ? ` · ${it.ubicacion}` : ''}`;
     const log = await History.create({
@@ -488,21 +523,23 @@ router.post('/:id/cambiar-camiseta', async (req, res) => {
       item: `${prod.name} (${prod.type})`,
       date: new Date(),
       productId: String(prod._id),
-      details: `👤 Cliente: ${e.cliente} | [ID:${prod._id}] | 🔁 Cambio en empaque #${e.numero} (no se encontró ${vieja}) | ${ubicacion}[${talla}]: ${ahora + 1} → ${ahora}`,
+      details: `👤 Cliente: ${e.cliente} | [ID:${prod._id}] | 🔁 Cambio en empaque #${e.numero} (no se encontró ${vieja}) | ${ubicacion}[${talla}]: ${ahora + 1} → ${ahora}${textoDorsal}`,
+      dorsalRefundData: impresion
+        ? { name: impresion.name.toUpperCase(), number: impresion.number, teamFont: prod.teamFont, impresiones: [impresion], descontados }
+        : undefined,
     });
-    const io = req.app.get('io');
     emitProductUpdate(io, prod.toObject());
 
     // 📦 La fila nueva toma el lugar de la vieja
     const [fila] = itemsDeVenta(log.toObject(), prod);
     const idx = e.items.findIndex((x) => String(x._id) === String(it._id));
     const nueva = {
-      ...fila, dorsal: it.dorsal || '', agregadoAt: it.agregadoAt || new Date(), webIndex: it.webIndex,
+      ...fila, dorsal: pideDorsal ? (fila.dorsal || '') : (it.dorsal || ''), agregadoAt: it.agregadoAt || new Date(), webIndex: it.webIndex,
       nueva: e.items.some((x) => x.alistado?.at), cambioDe: vieja,
     };
     e.items.splice(idx, 1, nueva);
     e.cambioAt = new Date();
-    evento(e, `🔁 Cambió ${vieja} (no se encontró) por ${prod.name} (${talla}) · ${ubicacion}`, req.user.name);
+    evento(e, `🔁 Cambió ${vieja} (no se encontró) por ${prod.name} (${talla})${impresion ? ` 👕 ${impresion.name.toUpperCase()} #${impresion.number}` : ''} · ${ubicacion}`, req.user.name);
     await guardarYResponder(req, res, e);
   } catch (err) {
     enviarError(res, err, 'Error al cambiar la camiseta');

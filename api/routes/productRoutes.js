@@ -13,6 +13,10 @@ import { leerImpresiones, rebajarEnOpciones, rebajarEnHermanos, devolverImpresio
 
 const router = express.Router();
 
+// 🏬 ¿Es el usuario Tienda? (lo usa Jairo). EDITOR_SOLO_AJUSTE_USUARIOS para cambiarlo; copia en ProductAdminEditor.jsx
+const SOLO_AJUSTE = (process.env.EDITOR_SOLO_AJUSTE_USUARIOS || 'tienda').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+const esUsuarioTienda = (nombre) => SOLO_AJUSTE.includes(String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase());
+
 /* ======================= Multer (Memoria) ======================= */
 const storage = multer.memoryStorage();
 // Límites: evita que una subida gigante o con cientos de archivos tumbe el servidor
@@ -375,6 +379,17 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
       if (before > after) restadas += (before - after);
     }
 
+    // 🏬 El usuario Tienda (Jairo) no registra ventas desde el editor: solo "Solo actualizar" (las ventas van por el POS)
+    const pideVenta = req.body.isSale === true || req.body.isSale === 'true';
+    if (pideVenta && restadas > 0 && !req.user?.isSuperUser && esUsuarioTienda(req.user?.name)) {
+      return res.status(403).json({ code: 'TIENDA_SIN_VENTA', error: 'El usuario Tienda no registra ventas aquí: usá “Solo actualizar” (con la justificación).' });
+    }
+    // 📝 "Solo actualizar" que rebaja stock: la justificación es obligatoria y queda en el historial (dic-2026, pedido del dueño)
+    const justificacion = String(req.body.justificacion || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!pideVenta && restadas > 0 && diferencias && !justificacion) {
+      return res.status(400).json({ code: 'FALTA_JUSTIFICACION', error: 'Escribí la justificación del cambio (por qué se rebaja el stock).' });
+    }
+
     const update = {
       name: req.body.name?.trim() || prev.name,
       type: req.body.type?.trim() || prev.type,
@@ -575,6 +590,7 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
       }
 
       detalleText += selectedDorsalText + sincronizadosText + emparejadosText;
+      if (!esVenta && justificacion) detalleText += ` | 📝 Justificación: ${justificacion}`;
 
       historyDoc = await History.create({
         user: user,

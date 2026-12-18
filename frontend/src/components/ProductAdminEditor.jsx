@@ -124,6 +124,9 @@ export default function ProductAdminEditor({
   const [showBuyerModal, setShowBuyerModal] = useState(false);
   const [confirmCommission, setConfirmCommission] = useState(false); 
   const [buyerName, setBuyerName] = useState("");
+  const [justificacion, setJustificacion] = useState(""); // 📝 obligatoria en "Solo actualizar" si se rebaja stock
+  // 🏬 El usuario Tienda (Jairo) solo puede "Solo actualizar" (copia de esUsuarioTienda en api/routes/productRoutes.js)
+  const soloAjuste = !user?.isSuperUser && String(user?.username || displayName || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase() === "tienda";
   const [empaque, setEmpaque] = useState(EMPAQUE_INICIAL); // 📦 /empaque: nuevo o uno abierto del cliente
 
   const [localImages, setLocalImages] = useState([]);
@@ -270,7 +273,7 @@ export default function ProductAdminEditor({
   };
 
   // conEmpaque: "Solo actualizar" del modal (cambios) también puede mandar a empaque, sin comisionar
-  const handleSave = async (clientName = "", isSale = false, conEmpaque = false) => {
+  const handleSave = async (clientName = "", isSale = false, conEmpaque = false, motivo = "") => {
     if (loading) return;
     const id = product?._id || product?.id;
     if (!id || !isLikelyObjectId(id)) return toast.error("ID de producto inválido");
@@ -322,6 +325,7 @@ export default function ProductAdminEditor({
         sellerName: displayName,
         user: displayName,
         isSale: Boolean(isSale),
+        justificacion: isSale ? "" : motivo, // 📝 queda en el historial del "Solo actualizar"
         empaque: isSale || conEmpaque ? empaquePayload(empaque, finalCustomer) : null, // 📦 (también en cambios: va al empaque pero no comisiona)
         details: `${clientTag}[ID:${id}] | ${getInventoryChanges().join(" | ")}`, 
       };
@@ -350,6 +354,10 @@ export default function ProductAdminEditor({
           const err = new Error("Bloqueado");
           err.lockedBy = data.lockedBy;
           throw err;
+        }
+        if (res.status === 400 || res.status === 403) {
+          const data = await res.json().catch(() => ({}));
+          if (data.code) throw Object.assign(new Error(data.error), { delServidor: true }); // falta justificación / Tienda no vende
         }
         throw new Error("Error en el servidor al guardar.");
       }
@@ -766,18 +774,20 @@ export default function ProductAdminEditor({
                   onClick={() => {
                     // 🔁 Cambio: no comisiona, pero si el switch de empaque está prendido igual va a empaque
                     if (empaque.mandar && !buyerName.trim()) return toast.error("Para mandarla a empaque ingresá el nombre del cliente (o apagá “Mandar a empaque”).");
+                    if (!justificacion.trim()) return toast.error("Escribí la justificación del cambio (por qué se rebaja el stock).");
                     const falta = impresionFaltante() || faltaEmpaque(empaque);
                     if (falta) return toast.error(falta);
                     setShowBuyerModal(false);
-                    handleSave(buyerName.trim(), false, true);
+                    handleSave(buyerName.trim(), false, true, justificacion.trim());
                     setBuyerName("");
+                    setJustificacion("");
                   }}
                   disabled={loading}
-                  className="md-btn is-ghost"
+                  className={soloAjuste ? "md-btn is-primary" : "md-btn is-ghost"}
                 >
                   Solo actualizar
                 </button>
-                <button
+                {!soloAjuste && <button
                   type="button"
                   onClick={() => {
                     if (!buyerName.trim()) {
@@ -792,7 +802,7 @@ export default function ProductAdminEditor({
                   className="md-btn is-primary"
                 >
                   Registrar venta
-                </button>
+                </button>}
               </>
             ) : (
               <>
@@ -830,8 +840,8 @@ export default function ProductAdminEditor({
             <>
               <div className="md-center">
                 <span className="md-big-icon"><FaUser /></span>
-                <span className="md-eyebrow">Venta · Paso 1 de 2</span>
-                <h3 className="md-title">¿Quién compró?</h3>
+                <span className="md-eyebrow">{soloAjuste ? "Cambio de stock" : "Venta · Paso 1 de 2"}</span>
+                <h3 className="md-title">{soloAjuste ? "¿Para quién es?" : "¿Quién compró?"}</h3>
                 <p className="md-subtitle">Rebajaste existencias del inventario. Ingresá el nombre completo del cliente para dejarlo registrado.</p>
               </div>
 
@@ -843,7 +853,7 @@ export default function ProductAdminEditor({
                   className="md-input"
                   value={buyerName}
                   onChange={(e) => setBuyerName(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter" && buyerName.trim()) setConfirmCommission(true); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" && buyerName.trim() && !soloAjuste) setConfirmCommission(true); }}
                   autoFocus
                 />
               </label>
@@ -878,6 +888,20 @@ export default function ProductAdminEditor({
               {/* 📦 EMPAQUE: nuevo o agregar al que ya tiene abierto este cliente */}
               <EmpaqueDestino cliente={buyerName} value={empaque} onChange={setEmpaque} onCliente={setBuyerName} />
               {empaque.mandar && <p className="md-hint">🔁 “Solo actualizar” (cambios) también la manda a empaque, pero no cuenta como venta ni comisión.</p>}
+
+              {/* 📝 JUSTIFICACIÓN: obligatoria para "Solo actualizar" (queda en el historial) */}
+              <label className="md-field">
+                <span className="md-label">Justificación del cambio {soloAjuste ? "*" : "(obligatoria en “Solo actualizar”)"}</span>
+                <textarea
+                  className="md-input"
+                  rows={2}
+                  maxLength={300}
+                  placeholder="Ej: cambio de talla, camiseta dañada, traspaso, se contó mal…"
+                  value={justificacion}
+                  onChange={(e) => setJustificacion(e.target.value)}
+                />
+                <span className="md-hint">Sale en el historial junto al cambio.</span>
+              </label>
             </>
           ) : (
             <div className="md-center">
