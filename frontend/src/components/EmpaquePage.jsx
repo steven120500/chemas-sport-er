@@ -184,17 +184,37 @@ async function api(path, { method = "GET", body } = {}) {
   return data;
 }
 
+// ⚡ CARGA RÁPIDA (dic-2026): la lista de hoy se guarda en el dispositivo y al abrir /empaque sale de una vez
+//    mientras llega la del servidor (que la reemplaza). Por usuario; se ignora si tiene más de 24 h.
+const CACHE_KEY = (u) => `chemasport_empaque_cache_v1:${sinTildes(u?.username || "")}`;
+function leerCache(u) {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY(u)) || "null");
+    return c && Date.now() - (c.at || 0) < 24 * 3600000 && Array.isArray(c.lista) ? c : null;
+  } catch { return null; }
+}
+function guardarCache(u, lista, config) {
+  try { localStorage.setItem(CACHE_KEY(u), JSON.stringify({ at: Date.now(), lista, config })); } catch { /* sin espacio: no pasa nada */ }
+}
+
 export default function EmpaquePage({ user, isSuperUser }) {
   const navigate = useNavigate();
-  const [lista, setLista] = useState([]);
+  const [cache] = useState(() => (user ? leerCache(user) : null));
+  const [lista, setLista] = useState(() => cache?.lista || []);
   const [entregados, setEntregados] = useState([]);
-  const [cargando, setCargando] = useState(true);
+  const [cargando, setCargando] = useState(() => !cache);
+  const [actualizando, setActualizando] = useState(false); // ⏳ trayendo la lista del servidor (sale encima de la del dispositivo)
+  const [encontrados, setEncontrados] = useState([]); // 🔎 resultados del servidor al buscar (todos los abiertos, de cualquier día)
+  const [buscandoServidor, setBuscandoServidor] = useState(false);
+  const desdeRef = useRef(""); // ⚡ inicio de la tanda del día que se ve: el servidor manda solo lo que se puede ver desde ahí
+  const esHoyRef = useRef(true);
+  const pedidoRef = useRef(0); // para quedarse solo con la última respuesta (si cambian de día rápido)
   const [tab, setTab] = useState("por_alistar");
   const [q, setQ] = useState("");
   const [editar, setEditar] = useState(null); // empaque en el modal de datos
   const [fotoGrande, setFotoGrande] = useState(null); // { src, titulo }
   const [sacando, setSacando] = useState(""); // itemId esperando confirmación para sacarlo
-  const [config, setConfig] = useState(null); // ⏰ { hoy, horaCierre, horaNormal, cambiadaHoy }
+  const [config, setConfig] = useState(() => cache?.config || null); // ⏰ { hoy, horaCierre, horaNormal, cambiadaHoy }
   const [editHora, setEditHora] = useState(null); // { hora, soloHoy } modal de la hora
   const [cambiaEntrega, setCambiaEntrega] = useState(""); // 🚚 id del empaque al que se le está cambiando la entrega
   const [editDia, setEditDia] = useState(null); // 🗓️ { empaque, fecha } cambiar el día de entrega del mayorista
@@ -208,23 +228,26 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const pdfPara = useRef(null); // empaque al que se le está subiendo
 
   const cargar = useCallback(async () => {
+    const n = ++pedidoRef.current;
+    const desde = desdeRef.current;
+    setActualizando(true);
     try {
       const [abiertos, ent, cfg] = await Promise.all([
-        api("?vista=abiertos"),
+        api(`?vista=abiertos${desde ? `&desde=${encodeURIComponent(desde)}` : ""}`),
         tab === "entregados" ? api("?vista=entregados") : Promise.resolve(null),
         api("/config").catch(() => null),
       ]);
+      if (n !== pedidoRef.current) return; // ya se pidió otra (cambiaron de día): esta se ignora
       setLista(abiertos);
       if (cfg) setConfig(cfg);
       if (ent) setEntregados(ent);
+      if (esHoyRef.current) guardarCache(user, abiertos, cfg);
     } catch (e) {
-      toastHOT.error(e.message);
+      if (n === pedidoRef.current) toastHOT.error(e.message);
     } finally {
-      setCargando(false);
+      if (n === pedidoRef.current) { setCargando(false); setActualizando(false); }
     }
-  }, [tab]);
-
-  useEffect(() => { if (user) cargar(); }, [user, cargar]);
+  }, [tab, user]);
 
   // 🔔 En vivo: cualquier cambio de otro dispositivo (venta nueva, check, anulación)
   useEffect(() => {
@@ -245,9 +268,11 @@ export default function EmpaquePage({ user, isSuperUser }) {
         return [e, ...sin].sort((a, b) => new Date(b.cambioAt) - new Date(a.cambioAt));
       });
       setEntregados((prev) => (e.estado === "Entregado" ? [e, ...prev.filter((x) => x._id !== e._id)] : prev.filter((x) => x._id !== e._id)));
+      setEncontrados((prev) => (prev.some((x) => x._id === e._id) ? (e.estado === "Abierto" ? prev.map((x) => (x._id === e._id ? e : x)) : prev.filter((x) => x._id !== e._id)) : prev));
     });
     socket.on("empaqueEliminado", ({ _id }) => {
       setLista((prev) => prev.filter((x) => x._id !== _id));
+      setEncontrados((prev) => prev.filter((x) => x._id !== _id));
       setEntregados((prev) => prev.filter((x) => x._id !== _id));
     });
     socket.on("empaqueConfig", (cfg) => cfg && setConfig((prev) => ({ ...cfg, puedeEditar: prev?.puedeEditar, puedeEditarEmpaque: prev?.puedeEditarEmpaque, puedeTraer: prev?.puedeTraer }))); // ⏰ cambiaron la hora en otro dispositivo
@@ -264,7 +289,10 @@ export default function EmpaquePage({ user, isSuperUser }) {
     if (!e?._id) return;
     setLista((prev) => (e.estado === "Abierto" ? prev.map((x) => (x._id === e._id ? e : x)).concat(prev.some((x) => x._id === e._id) ? [] : [e]) : prev.filter((x) => x._id !== e._id)));
     setEntregados((prev) => (e.estado === "Entregado" ? [e, ...prev.filter((x) => x._id !== e._id)] : prev.filter((x) => x._id !== e._id)));
+    setEncontrados((prev) => (prev.some((x) => x._id === e._id) ? (e.estado === "Abierto" ? prev.map((x) => (x._id === e._id ? e : x)) : prev.filter((x) => x._id !== e._id)) : prev));
   };
+  // 📦 El empaque completo (la tarjeta trae solo lo que se ve): de la lista del día o de lo que trajo la búsqueda
+  const completo = (visto) => lista.find((x) => x._id === visto._id) || encontrados.find((x) => x._id === visto._id) || visto;
 
   // 🖨️ Al abrir/descargar el PDF de la guía queda marcada como impresa (para saber cuáles faltan)
   const marcarImpresa = (e, impresa = true) =>
@@ -308,7 +336,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
   // ✅ Check al instante (se devuelve si falla)
   const alistar = async (visto, it) => {
     if (!puedeEditar) return toastHOT.error(SOLO_VER);
-    const e = lista.find((x) => x._id === visto._id) || visto; // el completo (la tarjeta trae solo lo que se ve)
+    const e = completo(visto); // el completo (la tarjeta trae solo lo que se ve)
     const listo = !it.alistado?.at;
     reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, alistado: listo ? { por: user?.username, at: new Date().toISOString() } : undefined } : x)) });
     try {
@@ -322,7 +350,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
   // 🏬 Check "ya se trajo" de las burbujas (al instante, se devuelve si falla)
   const traer = async (it) => {
     if (!puedeTraer) return toastHOT.error(SOLO_VER);
-    const e = lista.find((x) => x._id === it.empaque._id) || it.empaque;
+    const e = completo(it.empaque);
     const lista_ = !it.traida?.at;
     reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, traida: lista_ ? { por: user?.username, at: new Date().toISOString() } : undefined, noEncontrada: lista_ ? undefined : x.noEncontrada } : x)) });
     try {
@@ -335,7 +363,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
 
   // ⚠️ Alerta "no se encontró" de las burbujas (al instante, se devuelve si falla); le avisa a quien creó el empaque
   const alertar = async (it, alerta) => {
-    const e = lista.find((x) => x._id === it.empaque._id) || it.empaque;
+    const e = completo(it.empaque);
     reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, noEncontrada: alerta ? { por: user?.username, at: new Date().toISOString() } : undefined, traida: alerta ? undefined : x.traida } : x)) });
     try {
       reemplazar(await api(`/${e._id}/no-encontrada`, { method: "POST", body: { itemId: it._id, alerta } }));
@@ -401,6 +429,11 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const inicioHoy = useMemo(() => corteDelDia(hoy, "00:00"), [hoy]); // 🌅 medianoche de hoy (CR)
   const hasta = useMemo(() => (esHoy && hoyCierra ? corte : corteDelDia(diaCierre, horaDe(diaCierre))), [esHoy, hoyCierra, corte, diaCierre, horaDe]);
   const diaCerrado = ahora >= hasta;
+  // ⚡ El servidor manda solo lo que se puede ver desde el inicio de la tanda de este día (se vuelve a pedir al cambiar de día)
+  const desdeISO = desde.toISOString();
+  desdeRef.current = desdeISO;
+  esHoyRef.current = esHoy;
+  useEffect(() => { if (user) cargar(); }, [user, cargar, desdeISO]);
   const nombreAnterior = diaAnterior === ymdMas(diaVer, -1) ? (esHoy ? "de ayer" : `del ${diaBonito(diaAnterior)}`) : `del ${diaBonito(diaAnterior)}`;
 
   // 📦 Lo del día va del cierre del día anterior al cierre de ese día (hoy antes del cierre, hasta ahora). Sin anuladas.
@@ -510,7 +543,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
   // 🧑‍🔧 Pasar la tarjeta a otro empacador (se reparten solas por turnos; esto es para cambiarla a mano)
   const asignar = async (visto, nombre) => {
     if (!puedeEditar) return;
-    const e = lista.find((x) => x._id === visto._id) || visto;
+    const e = completo(visto);
     if (sinTildes(e.empacador) === sinTildes(nombre)) return;
     const empacador = nombre;
     reemplazar({ ...e, empacador });
@@ -544,13 +577,28 @@ export default function EmpaquePage({ user, isSuperUser }) {
   // 📋 Siempre en orden de número (el más viejo primero); mayoristas por día de entrega
   const palabrasQ = useMemo(() => q.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/\s+/).filter(Boolean), [q]);
   const buscandoTodo = palabrasQ.length > 0;
+  // 🔎 Buscando: además de lo cargado, se le pregunta al servidor por TODOS los abiertos (cualquier día), con una pausa
+  useEffect(() => {
+    const texto = q.trim();
+    if (!texto || !user) { setEncontrados([]); setBuscandoServidor(false); return undefined; }
+    let vivo = true;
+    setBuscandoServidor(true);
+    const t = setTimeout(async () => {
+      try {
+        const r = await api(`?vista=abiertos&q=${encodeURIComponent(texto)}`);
+        if (vivo) setEncontrados(Array.isArray(r) ? r : []);
+      } catch { /* sin red: queda lo cargado */ }
+      finally { if (vivo) setBuscandoServidor(false); }
+    }, 400);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [q, user]);
   const visibles = useMemo(() => {
     const palabras = palabrasQ;
     // 🔎 Con algo escrito se busca en TODOS los empaques (cualquier día y cualquier pestaña, también los entregados que ya
     //    se cargaron), con todas sus camisetas; los filtros de arriba (empleado × empacador × entrega) sí se respetan.
     const todos = () => {
       const vistos = new Set();
-      return [...lista, ...entregados]
+      return [...lista, ...encontrados, ...entregados] // lista primero: es la que se actualiza en vivo
         .filter((e) => (vistos.has(e._id) ? false : vistos.add(e._id)))
         .map((e) => {
           const items = activos(e);
@@ -567,7 +615,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
     // 🔎 Buscando: del más nuevo al más viejo (el número es consecutivo). Sin buscar: en orden de número.
     if (palabras.length) return [...filtrados].sort((a, b) => (b.numero || 0) - (a.numero || 0));
     return [...filtrados].sort((a, b) => (tab === "mayoristas" ? String(a.entregaEl).localeCompare(String(b.entregaEl)) : 0) || (a.numero || 0) - (b.numero || 0));
-  }, [tab, lista, conCamisetas, entregados, palabrasQ, diaVer, hoy, esDeQuien]);
+  }, [tab, lista, encontrados, conCamisetas, entregados, palabrasQ, diaVer, hoy, esDeQuien]);
 
   // ⎋ Escape cierra la foto grande
   useEffect(() => {
@@ -621,6 +669,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
           </label>
           <button type="button" className="em-dia-flecha" aria-label="Día siguiente" disabled={diaVer >= ymdMas(hoy, 14)} onClick={() => { const d = ymdMas(diaVer, 1); setDia(d === hoy ? null : d); }}><FaChevronRight /></button>
           {!esHoy && <button type="button" className="em-dia-hoy" onClick={() => setDia(null)}>Volver a hoy</button>}
+          {actualizando && !cargando && <span className="em-dia-cargando"><FaSyncAlt className="animate-spin" /> Actualizando…</span>}
         </div>
 
         {/* 🧑‍🔧 EMPACADOR */}
@@ -736,7 +785,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
           </div>
           {/* 📱 En celular las pestañas son una barra flotante abajo (como en Pedidos) */}
           {buscandoTodo && (
-            <p className="em-busca-todo">🔎 Buscando en <b>todos los días y todas las pestañas</b>{via !== "todas" || quien !== "todos" || creador !== "todos" ? " (con los filtros de arriba)" : ""}, del más nuevo al más viejo · {visibles.length} {visibles.length === 1 ? "empaque" : "empaques"}</p>
+            <p className="em-busca-todo">🔎 Buscando en <b>todos los días y todas las pestañas</b>{via !== "todas" || quien !== "todos" || creador !== "todos" ? " (con los filtros de arriba)" : ""}, del más nuevo al más viejo · {visibles.length} {visibles.length === 1 ? "empaque" : "empaques"}{buscandoServidor ? " · buscando en todos…" : ""}</p>
           )}
           <div className="em-tabs" role="tablist">
             {TABS.map((t) => (
@@ -805,7 +854,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                               <button type="button" className="em-x" title={e.guia.pdf?.id ? "Quitar la guía PDF (si se subió la que no era)" : "Quitar esta guía del empaque (si se asignó la que no era). La guía sigue en /guias."} onClick={() => setSacando(`guia-${e._id}`)}><FaTimes /></button>
                             )
                           )}
-                          {e.guia.datos && (
+                          {(e.guia.datos || e.guia.conDatos) && (
                             <button type="button" className="em-guia-pdf" title="Descargar el PDF de la guía para imprimirlo" onClick={async () => { if (await imprimirGuia(e)) marcarImpresa(e); }}>
                               <FaPrint /> PDF
                             </button>

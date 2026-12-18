@@ -5499,3 +5499,7 @@ button.nf-prod:hover { background: #f4f4f5; color: #000; border-color: #000; tra
 
 /* ✏️ Guía editada en /guias después de pegarla al empaque: hay que imprimirla de nuevo */
 .em-page .em-guia-editada { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 4px 10px; border-radius: 9999px; border: 1px solid #c2410c; background: #ffedd5; color: #9a3412; font-size: 11px; font-weight: 900; letter-spacing: .02em; }
+
+/* ⚡ /empaque: aviso chiquito mientras llega la lista del servidor (encima de la guardada en el dispositivo) */
+.em-dia-cargando { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; color: #71717a; margin-left: 4px; }
+.em-dia-cargando svg { width: 12px; height: 12px; }

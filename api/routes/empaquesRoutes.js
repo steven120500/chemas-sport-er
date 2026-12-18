@@ -122,14 +122,31 @@ router.put('/config', async (req, res) => {
 });
 
 /* ================= LISTA =================
-   vista=abiertos (todos) | entregados (últimos 150). q = cliente, número, camiseta, guía o vendedor. */
+   vista=abiertos (todos) | entregados (últimos 150). q = cliente, número, camiseta, guía, observación, empacador o vendedor.
+   ⚡ desde=ISO (dic-2026, para que /empaque cargue rápido): solo los abiertos que la página puede mostrar desde esa fecha
+   (el inicio de la tanda del día que se ve). Es un "por si acaso de más": la página sigue filtrando igual que antes.
+     - mayoristas / apartados / sin fecha (entregaEl): todos
+     - alguna camiseta entró desde esa fecha (lo del día y lo que sale mañana)
+     - alguna camiseta por sacar del paquete (anulada + alistada sin "ya la saqué"), aunque sea vieja
+     - alguna camiseta con "no se encontró" sin alistar ni anular (aviso rojo de quien creó el empaque)
+   Con q se busca en TODOS los abiertos (sin desde). Sin desde (frontend viejo) trae todos, como antes.
+   La lista no trae guia.datos (pesa ~1/4): solo guia.conDatos: true; el PDF pide el empaque completo con GET /:id. */
 router.get('/', async (req, res) => {
   try {
+    if (req.query.vista !== 'entregados') await entregarMayoristasListos(req.app.get('io'));
     const vista = req.query.vista === 'entregados' ? 'Entregado' : 'Abierto';
-    if (vista === 'Abierto') await entregarMayoristasListos(req.app.get('io'));
     const filtro = { estado: vista };
     const q = normCliente(req.query.q || '');
-    let lista = await Empaque.find(filtro, { eventos: 0 })
+    const desde = req.query.desde ? new Date(String(req.query.desde)) : null;
+    if (vista === 'Abierto' && !q && desde && !Number.isNaN(desde.getTime())) {
+      filtro.$or = [
+        { entregaEl: { $nin: ['', null] } },
+        { 'items.agregadoAt': { $gte: desde } },
+        { items: { $elemMatch: { 'anulada.at': { $ne: null }, 'alistado.at': { $ne: null }, 'quitada.at': null } } },
+        { items: { $elemMatch: { 'noEncontrada.at': { $ne: null }, 'alistado.at': null, 'anulada.at': null } } },
+      ];
+    }
+    let lista = await Empaque.find(filtro, { eventos: 0, 'guia.datos': 0 })
       .sort(vista === 'Entregado' ? { 'entregado.at': -1 } : { cambioAt: -1 })
       .limit(vista === 'Entregado' ? 150 : 1500)
       .lean();
@@ -137,13 +154,18 @@ router.get('/', async (req, res) => {
       const palabras = q.split(' ');
       lista = lista.filter((e) => {
         const texto = normCliente([
-          `#${e.numero}`, e.numero, e.cliente, e.telefono, e.guia?.numero, e.creadoPor,
+          `#${e.numero}`, e.numero, e.cliente, e.telefono, e.guia?.numero, e.creadoPor, e.nota, e.empacador, e.apartado && `apartado ${e.apartado}`,
           ...e.items.flatMap((i) => [i.camiseta, i.talla, i.dorsal, i.vendedor]),
         ].join(' '));
         return palabras.every((p) => texto.includes(p));
       });
     }
-    res.json(lista.map(conResumen));
+    // 🖨️ ¿Cuáles tienen datos para reimprimir? (para mostrar el botón PDF sin mandar los datos)
+    const conGuia = lista.filter((e) => e.guia?.numero).map((e) => e._id);
+    const conDatos = new Set(conGuia.length
+      ? (await Empaque.find({ _id: { $in: conGuia }, 'guia.datos': { $ne: null } }, { _id: 1 }).lean()).map((e) => String(e._id))
+      : []);
+    res.json(lista.map((e) => conResumen(e.guia && conDatos.has(String(e._id)) ? { ...e, guia: { ...e.guia, conDatos: true } } : e)));
   } catch (err) {
     enviarError(res, err, 'Error al cargar los empaques');
   }

@@ -19,7 +19,7 @@ export async function siguienteEmpacador() {
   return lista[(c.seq - 1) % lista.length];
 }
 
-const RETENCION_DIAS = Math.max(1, parseInt(process.env.EMPAQUES_RETENCION_DIAS, 10) || 10);
+const RETENCION_DIAS = Math.max(1, parseInt(process.env.EMPAQUES_RETENCION_DIAS, 10) || 5); // 🧹 5 días (dic-2026, pedido del dueño: /empaque cargaba lento)
 
 const textoDetalles = (log) => {
   const d = log?.details;
