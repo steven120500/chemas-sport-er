@@ -2350,11 +2350,30 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
                           <td className="py-3.5 px-3 whitespace-nowrap">
                             {(() => {
                               const met = metodoInfo(f.metodoPago);
+                              // 💳 Mixto: cuánto pagó con cada forma (solo las que usó)
+                              const partes = f.metodoPago === "Mixto"
+                                ? [["Efectivo", f.montoEfectivo], ["Datáfono", f.montoDatafono], ["SINPE", f.montoSinpe]].filter(([, monto]) => Number(monto) > 0)
+                                : [];
                               return (
-                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-black text-[11px] ${met ? met.badge : "bg-gray-100 text-gray-700 border-gray-300"}`}>
-                                  {met && <met.Icono size={11} />}
-                                  {f.metodoPago || "—"}
-                                </span>
+                                <>
+                                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-black text-[11px] ${met ? met.badge : "bg-gray-100 text-gray-700 border-gray-300"}`}>
+                                    {met && <met.Icono size={11} />}
+                                    {f.metodoPago || "—"}
+                                  </span>
+                                  {partes.length > 0 && (
+                                    <div className="ts-mixto-partes">
+                                      {partes.map(([nombre, monto]) => {
+                                        const { Icono } = metodoInfo(nombre);
+                                        return (
+                                          <div key={nombre}>
+                                            <span><Icono size={10} /> {nombre}</span>
+                                            <b>₡{Number(monto).toLocaleString("es-CR")}</b>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </>
                               );
                             })()}
                           </td>
