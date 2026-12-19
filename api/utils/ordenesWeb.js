@@ -443,7 +443,8 @@ export async function generarGuiaOrden(ordenId, { forzar = false, por = '' } = {
         fechaYMD: ymd,
         fecha: `${fecha} ${hora}`,
       };
-      await Guia.create({ ...datos, creadoPor: VENDEDOR_WEB });
+      const creada = await Guia.create({ ...datos, creadoPor: VENDEDOR_WEB });
+      datos.numeroGuia = creada.numeroGuia; // 👈 el modelo lo cambia si ya existía
       numero = datos.numeroGuia;
     } else {
       const zip = (await codigoPostalCCR(e.provincia, e.canton, e.distrito).catch(() => '')) || codigoPostalPorOrden(e.provincia, e.canton, e.distrito) || '10101';

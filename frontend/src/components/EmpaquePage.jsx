@@ -23,6 +23,7 @@ import {
 import { API_BASE, getToken } from "../authFetch";
 import { cldThumb } from "../cart/useCart";
 import ModalShell from "./ModalShell";
+import LogoLoader from "./LogoLoader";
 import { diaBonito, esSinFecha, puedeEditarEmpaque, puedeTraerEmpaque, SIN_FECHA } from "../utils/empaque";
 import { generarPdfMensajero, generarPdfOficialCorreos } from "../utils/guiasPdf";
 
@@ -209,6 +210,22 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const desdeRef = useRef(""); // ⚡ inicio de la tanda del día que se ve: el servidor manda solo lo que se puede ver desde ahí
   const esHoyRef = useRef(true);
   const pedidoRef = useRef(0); // para quedarse solo con la última respuesta (si cambian de día rápido)
+  const [cargaVisible, setCargaVisible] = useState(false); // ⏳ pantalla de carga (como Comisiones) al abrir / cambiar de día o pestaña
+  // 🔒 Checks que se tocaron y el servidor todavía no confirmó (alistado, traída, no se encontró): se aplican encima de
+  //    todo lo que llegue (respuesta de otro check, socket, recarga). Antes una respuesta vieja tapaba el check recién
+  //    marcado y "volvía a aparecer" la camiseta en la burbuja (dic-2026).
+  const pendRef = useRef(new Map());
+  const pendN = useRef(0);
+  const tocadosRef = useRef(new Map()); // _id → empaque visto (o null si se borró/entregó) desde que empezó la última recarga
+  // 🔒 Aplica encima los checks pendientes de ese empaque
+  const conPend = (e) => {
+    if (!e?.items || !pendRef.current.size) return e;
+    let items = e.items;
+    for (const p of pendRef.current.values()) if (p.eid === e._id) items = items.map((x) => (x._id === p.itemId ? p.patch(x) : x));
+    return items === e.items ? e : { ...e, items };
+  };
+  // ⏱️ De dos copias del mismo empaque, la más nueva (updatedAt del servidor): una respuesta o aviso viejo no tapa uno nuevo
+  const masNuevo = (viejo, nuevo) => (viejo?.updatedAt && nuevo?.updatedAt && new Date(nuevo.updatedAt) < new Date(viejo.updatedAt) ? viejo : nuevo);
   const [tab, setTab] = useState("por_alistar");
   const [q, setQ] = useState("");
   const [editar, setEditar] = useState(null); // empaque en el modal de datos
@@ -227,10 +244,12 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const inputPdf = useRef(null); // 📄 input escondido para subir la guía en PDF
   const pdfPara = useRef(null); // empaque al que se le está subiendo
 
-  const cargar = useCallback(async () => {
+  const cargar = useCallback(async ({ visible = false } = {}) => {
     const n = ++pedidoRef.current;
     const desde = desdeRef.current;
     setActualizando(true);
+    if (visible) setCargaVisible(true);
+    tocadosRef.current = new Map();
     try {
       const [abiertos, ent, cfg] = await Promise.all([
         api(`?vista=abiertos${desde ? `&desde=${encodeURIComponent(desde)}` : ""}`),
@@ -238,14 +257,24 @@ export default function EmpaquePage({ user, isSuperUser }) {
         api("/config").catch(() => null),
       ]);
       if (n !== pedidoRef.current) return; // ya se pidió otra (cambiaron de día): esta se ignora
-      setLista(abiertos);
+      // 🧩 Lo que cambió mientras cargaba (socket, checks) gana si es más nuevo; lo que se borró/entregó no vuelve
+      const tocados = tocadosRef.current;
+      setLista((prev) => {
+        const porId = new Map(prev.map((x) => [x._id, x]));
+        const out = (Array.isArray(abiertos) ? abiertos : [])
+          .filter((e) => !(tocados.has(e._id) && tocados.get(e._id) === null))
+          .map((e) => conPend(masNuevo(porId.get(e._id), e)));
+        const ids = new Set(out.map((e) => e._id));
+        for (const [id, e] of tocados) if (e && !ids.has(id) && e.estado === "Abierto") out.push(conPend(porId.get(id) || e));
+        return out;
+      });
       if (cfg) setConfig(cfg);
       if (ent) setEntregados(ent);
       if (esHoyRef.current) guardarCache(user, abiertos, cfg);
     } catch (e) {
       if (n === pedidoRef.current) toastHOT.error(e.message);
     } finally {
-      if (n === pedidoRef.current) { setCargando(false); setActualizando(false); }
+      if (n === pedidoRef.current) { setCargando(false); setActualizando(false); setCargaVisible(false); }
     }
   }, [tab, user]);
 
@@ -253,12 +282,14 @@ export default function EmpaquePage({ user, isSuperUser }) {
   useEffect(() => {
     if (!user) return undefined;
     const socket = io(API_BASE, { transports: ["websocket", "polling"], auth: { token: getToken() } });
-    socket.on("empaqueActualizado", (e) => {
-      if (!e?._id) return;
+    socket.on("empaqueActualizado", (llega) => {
+      if (!llega?._id) return;
+      tocadosRef.current.set(llega._id, llega.estado === "Abierto" ? llega : null);
       setLista((prev) => {
-        const sin = prev.filter((x) => x._id !== e._id);
-        if (e.estado !== "Abierto") return sin;
-        const antes = prev.find((x) => x._id === e._id);
+        const sin = prev.filter((x) => x._id !== llega._id);
+        if (llega.estado !== "Abierto") return sin;
+        const antes = prev.find((x) => x._id === llega._id);
+        const e = conPend(masNuevo(antes, llega)); // 👈 un aviso viejo que llega tarde no tapa lo más nuevo
         if (!antes) toastHOT(`📦 Empaque nuevo #${e.numero} · ${e.cliente}`, { icon: "📦" });
         else if ((e.resumen?.nuevas || 0) > (antes.resumen?.nuevas || 0)) toastHOT(`🔴 Agregaron camiseta al #${e.numero} · ${e.cliente}`, { duration: 6000 });
         else if (e.guia?.editada?.at && e.guia.editada.at !== antes.guia?.editada?.at) toastHOT(`✏️ Editaron la guía del #${e.numero} · ${e.cliente} (${e.guia.editada.texto}): imprimila de nuevo`, { duration: 9000 });
@@ -267,10 +298,12 @@ export default function EmpaquePage({ user, isSuperUser }) {
         else if (e.nota && e.nota !== antes.nota && sinTildes(e.creadoPor) !== sinTildes(user?.username)) toastHOT(`📝 Observación del #${e.numero} · ${e.cliente}: ${e.nota}`, { duration: 8000 });
         return [e, ...sin].sort((a, b) => new Date(b.cambioAt) - new Date(a.cambioAt));
       });
+      const e = llega;
       setEntregados((prev) => (e.estado === "Entregado" ? [e, ...prev.filter((x) => x._id !== e._id)] : prev.filter((x) => x._id !== e._id)));
-      setEncontrados((prev) => (prev.some((x) => x._id === e._id) ? (e.estado === "Abierto" ? prev.map((x) => (x._id === e._id ? e : x)) : prev.filter((x) => x._id !== e._id)) : prev));
+      setEncontrados((prev) => (prev.some((x) => x._id === e._id) ? (e.estado === "Abierto" ? prev.map((x) => (x._id === e._id ? conPend(masNuevo(x, e)) : x)) : prev.filter((x) => x._id !== e._id)) : prev));
     });
     socket.on("empaqueEliminado", ({ _id }) => {
+      tocadosRef.current.set(_id, null);
       setLista((prev) => prev.filter((x) => x._id !== _id));
       setEncontrados((prev) => prev.filter((x) => x._id !== _id));
       setEntregados((prev) => prev.filter((x) => x._id !== _id));
@@ -279,17 +312,50 @@ export default function EmpaquePage({ user, isSuperUser }) {
     socket.on("connect", () => cargar()); // al reconectar, por si se perdió algo
     // 📱 En celular, con la pantalla apagada o en otra app, el socket deja de recibir sin desconectarse:
     //    al volver a la página se recarga todo (si no, seguían viendo la guía vieja hasta refrescar)
-    const alVolver = () => { if (document.visibilityState === "visible") cargar(); };
+    //    Si estuvo fuera más de 20 s, con la pantalla de carga (para no tocar una lista vieja mientras llega la nueva).
+    let seFue = 0;
+    const alVolver = () => {
+      if (document.visibilityState !== "visible") { seFue = Date.now(); return; }
+      const largo = seFue && Date.now() - seFue > 20000;
+      seFue = 0;
+      cargar({ visible: Boolean(largo) });
+    };
+    const alEnfocar = () => cargar();
     document.addEventListener("visibilitychange", alVolver);
-    window.addEventListener("focus", alVolver);
-    return () => { socket.disconnect(); document.removeEventListener("visibilitychange", alVolver); window.removeEventListener("focus", alVolver); };
+    window.addEventListener("focus", alEnfocar);
+    return () => { socket.disconnect(); document.removeEventListener("visibilitychange", alVolver); window.removeEventListener("focus", alEnfocar); };
   }, [user, cargar]);
 
-  const reemplazar = (e) => {
-    if (!e?._id) return;
-    setLista((prev) => (e.estado === "Abierto" ? prev.map((x) => (x._id === e._id ? e : x)).concat(prev.some((x) => x._id === e._id) ? [] : [e]) : prev.filter((x) => x._id !== e._id)));
+  const reemplazar = (llega) => {
+    if (!llega?._id) return;
+    tocadosRef.current.set(llega._id, llega.estado === "Abierto" ? llega : null);
+    const e = conPend(llega);
+    const poner = (x) => conPend(masNuevo(x, e));
+    setLista((prev) => (e.estado === "Abierto" ? prev.map((x) => (x._id === e._id ? poner(x) : x)).concat(prev.some((x) => x._id === e._id) ? [] : [e]) : prev.filter((x) => x._id !== e._id)));
     setEntregados((prev) => (e.estado === "Entregado" ? [e, ...prev.filter((x) => x._id !== e._id)] : prev.filter((x) => x._id !== e._id)));
-    setEncontrados((prev) => (prev.some((x) => x._id === e._id) ? (e.estado === "Abierto" ? prev.map((x) => (x._id === e._id ? e : x)) : prev.filter((x) => x._id !== e._id)) : prev));
+    setEncontrados((prev) => (prev.some((x) => x._id === e._id) ? (e.estado === "Abierto" ? prev.map((x) => (x._id === e._id ? poner(x) : x)) : prev.filter((x) => x._id !== e._id)) : prev));
+  };
+  // 🔒 Check tocado: se marca al instante y se mantiene hasta que el servidor conteste (aunque lleguen otras respuestas)
+  const conCheck = async (e, it, campo, patch, peticion) => {
+    const pref = `${e._id}:${it._id}:${campo}:`;
+    for (const k of [...pendRef.current.keys()]) if (k.startsWith(pref)) pendRef.current.delete(k); // el último toque manda
+    const key = pref + ++pendN.current;
+    pendRef.current.set(key, { eid: e._id, itemId: it._id, patch });
+    reemplazar(e);
+    try {
+      const r = await peticion();
+      pendRef.current.delete(key);
+      reemplazar(r);
+    } catch (err) {
+      pendRef.current.delete(key);
+      // ↩️ se devuelve solo ese check (los demás que estén pendientes siguen)
+      const original = Object.fromEntries(Object.keys(patch({})).map((k) => [k, it[k]]));
+      const devolver = (x) => (x._id === e._id ? conPend({ ...x, items: (x.items || []).map((y) => (y._id === it._id ? { ...y, ...original } : y)) }) : x);
+      setLista((prev) => prev.map(devolver));
+      setEncontrados((prev) => prev.map(devolver));
+      toastHOT.error(err.message);
+      throw err;
+    }
   };
   // 📦 El empaque completo (la tarjeta trae solo lo que se ve): de la lista del día o de lo que trajo la búsqueda
   const completo = (visto) => lista.find((x) => x._id === visto._id) || encontrados.find((x) => x._id === visto._id) || visto;
@@ -338,13 +404,8 @@ export default function EmpaquePage({ user, isSuperUser }) {
     if (!puedeEditar) return toastHOT.error(SOLO_VER);
     const e = completo(visto); // el completo (la tarjeta trae solo lo que se ve)
     const listo = !it.alistado?.at;
-    reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, alistado: listo ? { por: user?.username, at: new Date().toISOString() } : undefined } : x)) });
-    try {
-      reemplazar(await api(`/${e._id}/alistar`, { method: "POST", body: { itemId: it._id, listo } }));
-    } catch (err) {
-      reemplazar(e);
-      toastHOT.error(err.message);
-    }
+    const alistado = listo ? { por: user?.username, at: new Date().toISOString() } : undefined;
+    await conCheck(e, it, "alistado", (x) => ({ ...x, alistado }), () => api(`/${e._id}/alistar`, { method: "POST", body: { itemId: it._id, listo } })).catch(() => {});
   };
 
   // 🏬 Check "ya se trajo" de las burbujas (al instante, se devuelve si falla)
@@ -352,26 +413,21 @@ export default function EmpaquePage({ user, isSuperUser }) {
     if (!puedeTraer) return toastHOT.error(SOLO_VER);
     const e = completo(it.empaque);
     const lista_ = !it.traida?.at;
-    reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, traida: lista_ ? { por: user?.username, at: new Date().toISOString() } : undefined, noEncontrada: lista_ ? undefined : x.noEncontrada } : x)) });
-    try {
-      reemplazar(await api(`/${e._id}/traida`, { method: "POST", body: { itemId: it._id, lista: lista_ } }));
-    } catch (err) {
-      reemplazar(e);
-      toastHOT.error(err.message);
-    }
+    const traida = lista_ ? { por: user?.username, at: new Date().toISOString() } : undefined;
+    // 👈 marcarla traída también quita "no se encontró" (igual que el backend)
+    const patch = lista_ ? (x) => ({ ...x, traida, noEncontrada: undefined }) : (x) => ({ ...x, traida: undefined });
+    await conCheck(e, it, "traida", patch, () => api(`/${e._id}/traida`, { method: "POST", body: { itemId: it._id, lista: lista_ } })).catch(() => {});
   };
 
   // ⚠️ Alerta "no se encontró" de las burbujas (al instante, se devuelve si falla); le avisa a quien creó el empaque
   const alertar = async (it, alerta) => {
     const e = completo(it.empaque);
-    reemplazar({ ...e, items: e.items.map((x) => (x._id === it._id ? { ...x, noEncontrada: alerta ? { por: user?.username, at: new Date().toISOString() } : undefined, traida: alerta ? undefined : x.traida } : x)) });
+    const noEncontrada = alerta ? { por: user?.username, at: new Date().toISOString() } : undefined;
+    const patch = alerta ? (x) => ({ ...x, noEncontrada, traida: undefined }) : (x) => ({ ...x, noEncontrada: undefined });
     try {
-      reemplazar(await api(`/${e._id}/no-encontrada`, { method: "POST", body: { itemId: it._id, alerta } }));
-      if (alerta) toastHOT(`⚠️ Alerta puesta${e.creadoPor ? `: le sale a ${e.creadoPor}` : ""}`);
-    } catch (err) {
-      reemplazar(e);
-      toastHOT.error(err.message);
-    }
+      await conCheck(e, it, "traida", patch, () => api(`/${e._id}/no-encontrada`, { method: "POST", body: { itemId: it._id, alerta } }));
+      if (alerta) toastHOT(`⚠️ Alerta puesta${e.web?.ordenId ? ": le sale al súper admin" : e.creadoPor ? `: le sale a ${e.creadoPor}` : ""}`);
+    } catch { /* conCheck ya la devolvió y avisó */ }
   };
 
   // ⏱️ El reloj avanza cada 30 s (para que se cierre sola a la hora); si cambió el día, se vuelve a leer la hora
@@ -394,8 +450,9 @@ export default function EmpaquePage({ user, isSuperUser }) {
     return Boolean(n(e?.creadoPor) && n(e.creadoPor) === n(user?.username));
   };
   // ⚠️ Camisetas de los empaques que creó este usuario con la alerta "no se encontró" (sin alistar ni anular)
+  //    🌐 Las de ventas web le salen al súper usuario (el empaque lo creó "Tienda Online", que no es nadie)
   const misNoEncontradas = lista
-    .filter((e) => e.estado !== "Entregado" && esMio(e))
+    .filter((e) => e.estado !== "Entregado" && (esMio(e) || (isSuperUser && e.web?.ordenId)))
     .flatMap((e) => (e.items || []).filter((it) => it.noEncontrada?.at && !it.alistado?.at && !it.anulada?.at && !it.sacada).map((it) => ({ e, it })));
   const hoy = ymdCR(ahora);
   const diaVer = dia && dia !== hoy ? dia : hoy;
@@ -433,7 +490,13 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const desdeISO = desde.toISOString();
   desdeRef.current = desdeISO;
   esHoyRef.current = esHoy;
-  useEffect(() => { if (user) cargar(); }, [user, cargar, desdeISO]);
+  useEffect(() => { if (user) cargar({ visible: true }); }, [user, cargar, desdeISO]);
+  // 💾 La lista guardada en el dispositivo se mantiene al día (antes solo al recargar: al abrir salían checks viejos)
+  useEffect(() => {
+    if (cargando || !esHoy) return undefined;
+    const t = setTimeout(() => guardarCache(user, lista, config), 1500);
+    return () => clearTimeout(t);
+  }, [lista, config, cargando, esHoy, user]);
   const nombreAnterior = diaAnterior === ymdMas(diaVer, -1) ? (esHoy ? "de ayer" : `del ${diaBonito(diaAnterior)}`) : `del ${diaBonito(diaAnterior)}`;
 
   // 📦 Lo del día va del cierre del día anterior al cierre de ese día (hoy antes del cierre, hasta ahora). Sin anuladas.
@@ -582,8 +645,8 @@ export default function EmpaquePage({ user, isSuperUser }) {
     const texto = q.trim();
     if (!texto || !user) { setEncontrados([]); setBuscandoServidor(false); return undefined; }
     let vivo = true;
-    setBuscandoServidor(true);
     const t = setTimeout(async () => {
+      setBuscandoServidor(true); // ⏳ pantalla de carga mientras busca en el servidor (después de la pausa, no en cada letra)
       try {
         const r = await api(`?vista=abiertos&q=${encodeURIComponent(texto)}`);
         if (vivo) setEncontrados(Array.isArray(r) ? r : []);
@@ -800,6 +863,9 @@ export default function EmpaquePage({ user, isSuperUser }) {
           </div>
         </div>
 
+        {/* ⏳ Igual que Comisiones: tapa la pantalla mientras llega la lista (o la búsqueda) para no tocar algo viejo */}
+        {(cargaVisible || cargando) && <LogoLoader mensaje="Cargando empaques…" detalle="Trayendo lo último. Un momento." />}
+        {!cargaVisible && !cargando && buscandoServidor && <LogoLoader mensaje="Buscando…" detalle="Buscando en todos los empaques abiertos." />}
         {cargando ? (
           <div className="em-vacio"><span className="md-spinner is-dark" /> Cargando…</div>
         ) : !visibles.length ? (
@@ -1118,7 +1184,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
                   )}
                   {it.empaque.entregaEl && <small className="em-b2-mayorista">🗓️ Mayorista · {esSinFecha(it.empaque.entregaEl) ? "sin fecha" : it.empaque.entregaEl === hoy ? "se entrega hoy" : `entrega ${diaBonito(it.empaque.entregaEl)}`}</small>}
                   {it.traida?.at && <small className="em-b2-traida">✓ Ya se trajo{it.traida.por ? ` · ${it.traida.por}` : ""}</small>}
-                  {it.noEncontrada?.at && <small className="em-b2-noenc">⚠️ No se encontró{it.noEncontrada.por ? ` · ${it.noEncontrada.por}` : ""}{it.empaque.creadoPor ? ` · avisado a ${it.empaque.creadoPor}` : ""}</small>}
+                  {it.noEncontrada?.at && <small className="em-b2-noenc">⚠️ No se encontró{it.noEncontrada.por ? ` · ${it.noEncontrada.por}` : ""}{it.empaque.web?.ordenId ? " · avisado al súper admin" : it.empaque.creadoPor ? ` · avisado a ${it.empaque.creadoPor}` : ""}</small>}
                 </span>
                 <button type="button" className={`em-b2-alerta ${it.noEncontrada?.at ? "is-on" : ""}`} onClick={() => alertar(it, !it.noEncontrada?.at)} disabled={!puedeTraer}
                   title={it.noEncontrada?.at ? "Quitar la alerta" : "No se encontró (avisar a quien creó el empaque)"} aria-pressed={!!it.noEncontrada?.at}>

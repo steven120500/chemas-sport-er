@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { 
   FaChevronLeft, FaTruck, FaFilePdf, FaPlus, 
@@ -53,6 +53,7 @@ export default function GuiasPage() {
   const [tempDetalle, setTempDetalle] = useState(""); // 👈 texto que acompaña al Sí/No (nombre del mayorista / detalle del cambio)
   const [tempMonto, setTempMonto] = useState(""); // 👈 monto aparte (se edita junto con "debe")
 
+  const creadasRef = useRef([]); // 👈 guías hechas en esta pantalla (para que la carga inicial no las borre)
   const [guias, setGuias] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -70,7 +71,10 @@ export default function GuiasPage() {
           const data = await res.json();
           const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []);
           if (items.length > 0) {
-            setGuias(items);
+            // 👈 Si alguien hizo una guía mientras esto cargaba, no se pierde (antes la lista del servidor la tapaba)
+            const ids = new Set(items.map((g) => g._id));
+            const nuevas = creadasRef.current.filter((g) => !ids.has(g._id));
+            setGuias([...nuevas, ...items]);
           }
         }
       } catch (err) {
@@ -266,8 +270,15 @@ export default function GuiasPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(nuevaGuia)
       });
-      const data = await res.json();
-      if (data?.guia?._id) Object.assign(nuevaGuia, data.guia); // 👈 con su _id, para que al editarla se guarde en el servidor
+      const data = await res.json().catch(() => ({}));
+      // 🚫 Antes decía "guardada con éxito" aunque el servidor dijera que no: la guía salía en la tabla pero
+      //    al recargar desaparecía. Ahora, si no se guardó, se avisa y el formulario queda lleno para intentar de nuevo.
+      if (!res.ok || !data?.guia?._id) {
+        toastHOT.error(data?.error || "No se pudo guardar la guía. Intentá de nuevo.", { id: toastId });
+        return;
+      }
+      Object.assign(nuevaGuia, data.guia); // 👈 con su _id y el número que dejó el servidor (lo cambia si ya existía)
+      creadasRef.current.push(nuevaGuia);
 
       setGuias((prev) => [nuevaGuia, ...prev]);
       setFechaFiltro(fechaYMD);
@@ -293,9 +304,8 @@ export default function GuiasPage() {
 
       toastHOT.success("¡Guía guardada con éxito en el servidor!", { id: toastId });
     } catch (error) {
-      setGuias((prev) => [nuevaGuia, ...prev]);
-      setPaginaActual(1);
-      toastHOT.success("¡Guía guardada localmente!", { id: toastId });
+      console.error(error);
+      toastHOT.error("No hay conexión: la guía NO se guardó. Intentá de nuevo.", { id: toastId });
     } finally {
       setLoading(false);
     }

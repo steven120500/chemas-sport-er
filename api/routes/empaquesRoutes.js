@@ -178,7 +178,8 @@ router.get('/mis-no-encontradas', async (req, res) => {
     const yo = sinTildes(req.user?.name);
     const empaques = await Empaque.find({ estado: 'Abierto', 'items.noEncontrada.at': { $exists: true } }, { eventos: 0 }).lean();
     const lista = empaques
-      .filter((e) => e.creadoPor && sinTildes(e.creadoPor) === yo)
+      // 🌐 Las de ventas web (creadoPor "Tienda Online", que no es nadie) le salen al súper usuario (dic-2026)
+      .filter((e) => (e.creadoPor && sinTildes(e.creadoPor) === yo) || (e.web?.ordenId && req.user?.isSuperUser))
       .flatMap((e) => (e.items || [])
         .filter((it) => it.noEncontrada?.at && !it.alistado?.at && !it.anulada?.at && !it.sacada)
         .map((it) => ({ empaqueId: String(e._id), numero: e.numero, cliente: e.cliente, item: it })))
@@ -232,12 +233,17 @@ router.get('/sugerencias', async (req, res) => {
     const puntuados = abiertos
       .map((e) => {
         const coinciden = coincidenCon(e.clienteNorm);
-        return { e, coinciden, puntos: e.clienteNorm === q && q ? 100 : coinciden };
+        // 🧩 También es completo si TODO el nombre del empaque (2+ palabras) está en lo escrito:
+        //    guía "Pablo Daniel Chinchilla Gonzalez" → empaque "Pablo Daniel Chinchilla" (antes lo escondía el de 4 palabras)
+        const suyas = (e.clienteNorm || '').split(' ').filter((s) => s.length >= 2);
+        const cubierto = suyas.length >= 2 && suyas.every((s) => palabras.some((p) => s.startsWith(p) || p.startsWith(s)));
+        const completo = palabras.length > 0 && (coinciden === palabras.length || cubierto);
+        return { e, coinciden, completo, puntos: e.clienteNorm === q && q ? 100 : coinciden };
       });
     // 🔎 Si alguno trae TODAS las palabras ("jose brice" → José … Briceño), solo esos; si no, los que traen alguna
-    const conTodas = puntuados.some((x) => palabras.length && x.coinciden === palabras.length);
+    const conTodas = puntuados.some((x) => x.completo);
     const lista = puntuados
-      .filter((x) => (palabras.length ? (conTodas ? x.coinciden === palabras.length : x.puntos > 0) : !x.e.guia?.numero))
+      .filter((x) => (palabras.length ? (conTodas ? x.completo : x.puntos > 0) : !x.e.guia?.numero))
       .sort((a, b) => b.puntos - a.puntos || new Date(b.e.cambioAt) - new Date(a.e.cambioAt))
       .slice(0, paraGuia ? 10 : 5);
     res.json(lista.map(({ e }) => {

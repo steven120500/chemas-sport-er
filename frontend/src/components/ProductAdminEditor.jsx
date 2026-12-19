@@ -125,6 +125,7 @@ export default function ProductAdminEditor({
   const [confirmCommission, setConfirmCommission] = useState(false); 
   const [buyerName, setBuyerName] = useState("");
   const [justificacion, setJustificacion] = useState(""); // 📝 obligatoria en "Solo actualizar" si se rebaja stock
+  const [pideJustificacion, setPideJustificacion] = useState(false); // 📝 paso que sale DESPUÉS de tocar "Solo actualizar"
   // 🏬 El usuario Tienda (Jairo) solo puede "Solo actualizar" (copia de esUsuarioTienda en api/routes/productRoutes.js)
   const soloAjuste = !user?.isSuperUser && String(user?.username || displayName || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase() === "tienda";
   const [empaque, setEmpaque] = useState(EMPAQUE_INICIAL); // 📦 /empaque: nuevo o uno abierto del cliente
@@ -708,6 +709,7 @@ export default function ProductAdminEditor({
                 if (checkHasDeduction() && editedIsNumerable && validDorsalsForSelect.length > 0) {
                   setPurchasedDorsalIdxs(Array(contarUnidadesRebajadas()).fill(""));
                   setConfirmCommission(false);
+                  setPideJustificacion(false);
                   setShowBuyerModal(true);
                 } else {
                   toastHOT(
@@ -728,6 +730,7 @@ export default function ProductAdminEditor({
                               if (checkHasDeduction()) {
                                 setPurchasedDorsalIdxs(Array(contarUnidadesRebajadas()).fill(""));
                                 setConfirmCommission(false); 
+                                setPideJustificacion(false);
                                 setShowBuyerModal(true);
                               } else {
                                 handleSave("", false); 
@@ -767,20 +770,37 @@ export default function ProductAdminEditor({
           size="sm"
           dismissible={false}
           footer={
-            !confirmCommission ? (
+            pideJustificacion ? (
+              <>
+                <button type="button" onClick={() => setPideJustificacion(false)} disabled={loading} className="md-btn is-ghost">
+                  Volver
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!justificacion.trim()) return toast.error("Escribí la justificación del cambio (por qué se rebaja el stock).");
+                    setShowBuyerModal(false);
+                    setPideJustificacion(false);
+                    handleSave(buyerName.trim(), false, true, justificacion.trim());
+                    setBuyerName("");
+                    setJustificacion("");
+                  }}
+                  disabled={loading || !justificacion.trim()}
+                  className="md-btn is-primary"
+                >
+                  Guardar cambio
+                </button>
+              </>
+            ) : !confirmCommission ? (
               <>
                 <button
                   type="button"
                   onClick={() => {
                     // 🔁 Cambio: no comisiona, pero si el switch de empaque está prendido igual va a empaque
                     if (empaque.mandar && !buyerName.trim()) return toast.error("Para mandarla a empaque ingresá el nombre del cliente (o apagá “Mandar a empaque”).");
-                    if (!justificacion.trim()) return toast.error("Escribí la justificación del cambio (por qué se rebaja el stock).");
                     const falta = impresionFaltante() || faltaEmpaque(empaque);
                     if (falta) return toast.error(falta);
-                    setShowBuyerModal(false);
-                    handleSave(buyerName.trim(), false, true, justificacion.trim());
-                    setBuyerName("");
-                    setJustificacion("");
+                    setPideJustificacion(true); // 📝 la justificación se pide en el paso siguiente
                   }}
                   disabled={loading}
                   className={soloAjuste ? "md-btn is-primary" : "md-btn is-ghost"}
@@ -833,10 +853,31 @@ export default function ProductAdminEditor({
         >
           <div className="md-steps" aria-hidden="true">
             <i className="is-on" />
-            <i className={confirmCommission ? "is-on" : ""} />
+            <i className={confirmCommission || pideJustificacion ? "is-on" : ""} />
           </div>
 
-          {!confirmCommission ? (
+          {pideJustificacion ? (
+            <>
+              <div className="md-center">
+                <span className="md-big-icon"><FaUser /></span>
+                <span className="md-eyebrow">Solo actualizar</span>
+                <h3 className="md-title">¿Por qué se rebaja el stock?</h3>
+                <p className="md-subtitle">Es obligatoria y sale en el historial junto al cambio.</p>
+              </div>
+              <label className="md-field">
+                <span className="md-label">Justificación del cambio *</span>
+                <textarea
+                  className="md-input"
+                  rows={3}
+                  maxLength={300}
+                  placeholder="Ej: cambio de talla, camiseta dañada, traspaso, se contó mal…"
+                  value={justificacion}
+                  onChange={(e) => setJustificacion(e.target.value)}
+                  autoFocus
+                />
+              </label>
+            </>
+          ) : !confirmCommission ? (
             <>
               <div className="md-center">
                 <span className="md-big-icon"><FaUser /></span>
@@ -889,19 +930,6 @@ export default function ProductAdminEditor({
               <EmpaqueDestino cliente={buyerName} value={empaque} onChange={setEmpaque} onCliente={setBuyerName} />
               {empaque.mandar && <p className="md-hint">🔁 “Solo actualizar” (cambios) también la manda a empaque, pero no cuenta como venta ni comisión.</p>}
 
-              {/* 📝 JUSTIFICACIÓN: obligatoria para "Solo actualizar" (queda en el historial) */}
-              <label className="md-field">
-                <span className="md-label">Justificación del cambio {soloAjuste ? "*" : "(obligatoria en “Solo actualizar”)"}</span>
-                <textarea
-                  className="md-input"
-                  rows={2}
-                  maxLength={300}
-                  placeholder="Ej: cambio de talla, camiseta dañada, traspaso, se contó mal…"
-                  value={justificacion}
-                  onChange={(e) => setJustificacion(e.target.value)}
-                />
-                <span className="md-hint">Sale en el historial junto al cambio.</span>
-              </label>
             </>
           ) : (
             <div className="md-center">
