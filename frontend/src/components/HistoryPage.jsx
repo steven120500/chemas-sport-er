@@ -19,7 +19,8 @@ function rebajasDeAjuste(log) {
   return cambios.reduce((n, [, a, b]) => n + (Number(a) - Number(b)), 0);
 }
 
-const BASE_USERS = ["Alisson", "Angie", "ChemaSportER", "Ema", "Johan", "Johanna", "Jose", "JuanPa", "Stef", "Stefanie", "Steven"];
+// Siempre salen en el filtro, aunque no tengan registros en la página cargada (nombre exacto como queda en el historial)
+const BASE_USERS = ["Alisson", "Angie", "Ashly", "ChemaSportER", "Ema", "Johan", "Johanna", "Jose", "JuanPa", "Stef", "Stefanie", "Steven", "Tienda", "Tienda Online"];
 
 export default function HistoryPage({ isSuperUser = false }) {
   const navigate = useNavigate();
