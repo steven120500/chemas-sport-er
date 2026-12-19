@@ -5503,3 +5503,6 @@ button.nf-prod:hover { background: #f4f4f5; color: #000; border-color: #000; tra
 /* ⚡ /empaque: aviso chiquito mientras llega la lista del servidor (encima de la guardada en el dispositivo) */
 .em-dia-cargando { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; color: #71717a; margin-left: 4px; }
 .em-dia-cargando svg { width: 12px; height: 12px; }
+/* ⏳ Ruedita del buscador de /empaque (no tapa nada) */
+.em-search-cargando { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 11px; font-weight: 800; color: #71717a; white-space: nowrap; }
+.em-search-cargando svg { width: 12px; height: 12px; position: static !important; }

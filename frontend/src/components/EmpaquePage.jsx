@@ -23,7 +23,6 @@ import {
 import { API_BASE, getToken } from "../authFetch";
 import { cldThumb } from "../cart/useCart";
 import ModalShell from "./ModalShell";
-import LogoLoader from "./LogoLoader";
 import { diaBonito, esSinFecha, puedeEditarEmpaque, puedeTraerEmpaque, SIN_FECHA } from "../utils/empaque";
 import { generarPdfMensajero, generarPdfOficialCorreos } from "../utils/guiasPdf";
 
@@ -210,7 +209,6 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const desdeRef = useRef(""); // ⚡ inicio de la tanda del día que se ve: el servidor manda solo lo que se puede ver desde ahí
   const esHoyRef = useRef(true);
   const pedidoRef = useRef(0); // para quedarse solo con la última respuesta (si cambian de día rápido)
-  const [cargaVisible, setCargaVisible] = useState(false); // ⏳ pantalla de carga (como Comisiones) al abrir / cambiar de día o pestaña
   // 🔒 Checks que se tocaron y el servidor todavía no confirmó (alistado, traída, no se encontró): se aplican encima de
   //    todo lo que llegue (respuesta de otro check, socket, recarga). Antes una respuesta vieja tapaba el check recién
   //    marcado y "volvía a aparecer" la camiseta en la burbuja (dic-2026).
@@ -244,11 +242,10 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const inputPdf = useRef(null); // 📄 input escondido para subir la guía en PDF
   const pdfPara = useRef(null); // empaque al que se le está subiendo
 
-  const cargar = useCallback(async ({ visible = false } = {}) => {
+  const cargar = useCallback(async () => {
     const n = ++pedidoRef.current;
     const desde = desdeRef.current;
     setActualizando(true);
-    if (visible) setCargaVisible(true);
     tocadosRef.current = new Map();
     try {
       const [abiertos, ent, cfg] = await Promise.all([
@@ -274,7 +271,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
     } catch (e) {
       if (n === pedidoRef.current) toastHOT.error(e.message);
     } finally {
-      if (n === pedidoRef.current) { setCargando(false); setActualizando(false); setCargaVisible(false); }
+      if (n === pedidoRef.current) { setCargando(false); setActualizando(false); }
     }
   }, [tab, user]);
 
@@ -312,14 +309,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
     socket.on("connect", () => cargar()); // al reconectar, por si se perdió algo
     // 📱 En celular, con la pantalla apagada o en otra app, el socket deja de recibir sin desconectarse:
     //    al volver a la página se recarga todo (si no, seguían viendo la guía vieja hasta refrescar)
-    //    Si estuvo fuera más de 20 s, con la pantalla de carga (para no tocar una lista vieja mientras llega la nueva).
-    let seFue = 0;
-    const alVolver = () => {
-      if (document.visibilityState !== "visible") { seFue = Date.now(); return; }
-      const largo = seFue && Date.now() - seFue > 20000;
-      seFue = 0;
-      cargar({ visible: Boolean(largo) });
-    };
+    const alVolver = () => { if (document.visibilityState === "visible") cargar(); };
     const alEnfocar = () => cargar();
     document.addEventListener("visibilitychange", alVolver);
     window.addEventListener("focus", alEnfocar);
@@ -490,7 +480,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
   const desdeISO = desde.toISOString();
   desdeRef.current = desdeISO;
   esHoyRef.current = esHoy;
-  useEffect(() => { if (user) cargar({ visible: true }); }, [user, cargar, desdeISO]);
+  useEffect(() => { if (user) cargar(); }, [user, cargar, desdeISO]);
   // 💾 La lista guardada en el dispositivo se mantiene al día (antes solo al recargar: al abrir salían checks viejos)
   useEffect(() => {
     if (cargando || !esHoy) return undefined;
@@ -645,8 +635,8 @@ export default function EmpaquePage({ user, isSuperUser }) {
     const texto = q.trim();
     if (!texto || !user) { setEncontrados([]); setBuscandoServidor(false); return undefined; }
     let vivo = true;
+    setBuscandoServidor(true); // ⏳ ruedita en el buscador desde que escribe hasta que llega la respuesta
     const t = setTimeout(async () => {
-      setBuscandoServidor(true); // ⏳ pantalla de carga mientras busca en el servidor (después de la pausa, no en cada letra)
       try {
         const r = await api(`?vista=abiertos&q=${encodeURIComponent(texto)}`);
         if (vivo) setEncontrados(Array.isArray(r) ? r : []);
@@ -732,7 +722,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
           </label>
           <button type="button" className="em-dia-flecha" aria-label="Día siguiente" disabled={diaVer >= ymdMas(hoy, 14)} onClick={() => { const d = ymdMas(diaVer, 1); setDia(d === hoy ? null : d); }}><FaChevronRight /></button>
           {!esHoy && <button type="button" className="em-dia-hoy" onClick={() => setDia(null)}>Volver a hoy</button>}
-          {actualizando && !cargando && <span className="em-dia-cargando"><FaSyncAlt className="animate-spin" /> Actualizando…</span>}
+          {actualizando && <span className="em-dia-cargando"><FaSyncAlt className="animate-spin" /> Actualizando…</span>}
         </div>
 
         {/* 🧑‍🔧 EMPACADOR */}
@@ -844,6 +834,7 @@ export default function EmpaquePage({ user, isSuperUser }) {
           <div className="em-search">
             <FaSearch />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar cliente, #, camiseta…" />
+            {buscandoServidor && <span className="em-search-cargando" role="status" aria-label="Buscando"><FaSyncAlt className="animate-spin" /> Buscando…</span>}
             {q && <button type="button" onClick={() => setQ("")} aria-label="Limpiar"><FaTimes /></button>}
           </div>
           {/* 📱 En celular las pestañas son una barra flotante abajo (como en Pedidos) */}
@@ -863,9 +854,6 @@ export default function EmpaquePage({ user, isSuperUser }) {
           </div>
         </div>
 
-        {/* ⏳ Igual que Comisiones: tapa la pantalla mientras llega la lista (o la búsqueda) para no tocar algo viejo */}
-        {(cargaVisible || cargando) && <LogoLoader mensaje="Cargando empaques…" detalle="Trayendo lo último. Un momento." />}
-        {!cargaVisible && !cargando && buscandoServidor && <LogoLoader mensaje="Buscando…" detalle="Buscando en todos los empaques abiertos." />}
         {cargando ? (
           <div className="em-vacio"><span className="md-spinner is-dark" /> Cargando…</div>
         ) : !visibles.length ? (
