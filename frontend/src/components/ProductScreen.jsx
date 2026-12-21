@@ -207,16 +207,17 @@ const getDorsalLayout = (teamFont, productType = "") => {
 
   // 🔵 Boca visita 26/27 (rayada): imágenes de la lámina, nombre recto y separado (PAREDES 5)
   if (teamFont === 'boca_visita') {
+    // 🔥 PLAYER : FAN (cada una con su foto, se calibran aparte) 🔥
     return {
-      boxWidth: "40%",
-      offsetY: "-18%",
-      offsetX: "-1%",
-      nameY: 112,
-      nameCurve: 112, // recto, como la camiseta real
-      nameSize: 46,
-      nameGap: 0.3,
-      numberY: 300,
-      numberSize: 210,
+      boxWidth: isPlayer ? "45%" : "45%",
+      offsetY: isPlayer ? "-30%" : "-30%",
+      offsetX: isPlayer ? "-3%" : "-0%",
+      nameY: isPlayer ? 112 : 112,
+      nameCurve: isPlayer ? 112 : 112, // igual que nameY = recto, como la camiseta real
+      nameSize: isPlayer ? 46 : 46,
+      nameGap: isPlayer ? 0.3 : 0.3,
+      numberY: isPlayer ? 300 : 300,
+      numberSize: isPlayer ? 210 : 210,
     };
   }
 
