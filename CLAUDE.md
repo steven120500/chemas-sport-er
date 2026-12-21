@@ -133,6 +133,7 @@ Estética **monocroma blanco/negro "luxury"** con acentos puntuales.
   - `FontBoca` → `Boca Tipografia.ttf`
   - `FontRiver` → `River Tipografia.ttf`
   - **Saprissa 26/27** (`teamFont` `saprissa` / `saprissa_visita`): no hay fuente, solo el PDF de Dream Arts → el dorsal se dibuja con **imágenes** recortadas del PDF (`src/assets/saprissa/{local,visita}/*.webp`, `utils/dorsalImagenes.js`, componente `DorsalImagenes` en `ProductScreen.jsx`). Por permiso solo existen el **2, el 0 y las letras de MARIANO**; lo demás se salta.
+  - **Boca visita 26/27** (`teamFont` `boca_visita`, rayada): igual, con imágenes recortadas de la lámina de fontsport (`src/assets/boca/visita/*.webp`, azul marino con borde blanco; el 5 trae el escudito). Solo **PAREDES** y el **5**. Nombre recto y separado (`nameGap` en `getDorsalLayout`).
   - Clases `.font-barca`, `.font-madrid`. Los `@font-face` de las 4 están en `index.css` y repetidos (con rutas de respaldo) en un `<style>` dentro de `ProductScreen.jsx`.
   - ⚠️ Las URLs llevan `?v=AAAAMMDD`. **Si se reemplaza una fuente con el mismo nombre, subir ese `?v=`** en `index.css` y `ProductScreen.jsx`; si no, los dispositivos que ya la tenían guardada (service worker / Cloudflare) siguen mostrando la vieja. El SW guarda `/fonts/` con `StaleWhileRevalidate` (antes era CacheFirst 1 año y la de River se quedaba pegada).
 

@@ -456,6 +456,7 @@ export default function AddProductModal({ onAdd, onCancel, user }) {
               <option value="madrid_verde">Real Madrid Visitante Verde (blanco)</option>
               <option value="saprissa">Saprissa Local 26/27 (vino)</option>
               <option value="saprissa_visita">Saprissa Visita 26/27 (blanca)</option>
+              <option value="boca_visita">Boca Visita 26/27 (rayada)</option>
             </select>
           </label>
         )}

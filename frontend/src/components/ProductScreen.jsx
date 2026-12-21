@@ -26,7 +26,7 @@ const MODAL_IMG_MAX_W = 1000; // fijo: nítido en pantallas retina sin descargar
 function DorsalImagenes({ teamFont, layout, nombre, numero, reduceMotion }) {
   const cp = 2 * layout.nameCurve - layout.nameY; // punto de control (igual que controlPointY)
   const altoLetra = (nombre.length > 9 ? layout.nameSize - 5 : layout.nameSize) * 0.78;
-  const separacion = altoLetra * 0.08;
+  const separacion = altoLetra * (layout.nameGap ?? 0.08); // Boca visita: letras más separadas
   const altoNumero = layout.numberSize * 0.78;
   const solapeNumero = altoNumero * 0.03;
 
@@ -202,6 +202,21 @@ const getDorsalLayout = (teamFont, productType = "") => {
       nameSize: visita ? 70 : 60,
       numberY: 290,
       numberSize: visita ? 210 : 200,
+    };
+  }
+
+  // 🔵 Boca visita 26/27 (rayada): imágenes de la lámina, nombre recto y separado (PAREDES 5)
+  if (teamFont === 'boca_visita') {
+    return {
+      boxWidth: "40%",
+      offsetY: "-18%",
+      offsetX: "-1%",
+      nameY: 112,
+      nameCurve: 112, // recto, como la camiseta real
+      nameSize: 46,
+      nameGap: 0.3,
+      numberY: 300,
+      numberSize: 210,
     };
   }
 
