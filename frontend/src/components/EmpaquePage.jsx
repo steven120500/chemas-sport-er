@@ -938,7 +938,10 @@ export default function EmpaquePage({ user, isSuperUser }) {
                       ) : e.entrega ? (
                         <span className="em-entrega is-falta"><FaTruck /> {ENTREGA_TXT[e.entrega]} · falta la guía</span>
                       ) : null}
-                      {/* 💰 Debe: se escoge al vender (recoge en tienda) */}
+                      {/* 💰 Debe / No debe: se escoge al vender (recoge en tienda); también se ve cuando NO debe (los viejos sin escoger no muestran nada) */}
+                      {e.pago === "cancelado" && e.entrega === "tienda" && (
+                        <span className="em-entrega is-nodebe">No debe</span>
+                      )}
                       {e.pago === "debe" && e.monto > 0 && (
                         <span className="em-entrega is-debe">Debe ₡{Number(e.monto).toLocaleString("de-DE")}</span>
                       )}
