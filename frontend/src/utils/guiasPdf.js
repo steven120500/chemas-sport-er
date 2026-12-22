@@ -158,6 +158,18 @@ export async function generarPdfMensajero(guia) {
       yFinal = yTexto + (lineasMayorista.length - 1) * altoLineaMay + altoLineaMay * 0.3;
     }
 
+    // 🙋 Quién hizo la guía, en pequeño al final (guías viejas sin creadoPor: no sale)
+    const creadoPor = String(guia.creadoPor || "").trim();
+    if (creadoPor) {
+      const yCreado = yFinal + 5 * k;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8 * k);
+      if (dibujar) doc.setTextColor(90);
+      txt(`Guía creada por: ${creadoPor}`, margenIzq, yCreado);
+      if (dibujar) doc.setTextColor(0);
+      yFinal = yCreado;
+    }
+
     return yFinal;
   };
 

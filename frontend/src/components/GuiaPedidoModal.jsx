@@ -204,6 +204,7 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
     const { res, data } = await postJSON("/api/guias", guia);
     if (!res.ok) throw new Error(data.error || "No se pudo guardar la guía");
     if (data?.guia?.numeroGuia) guia.numeroGuia = data.guia.numeroGuia; // 👈 el servidor lo cambia si ya existía
+    if (data?.guia?.creadoPor) guia.creadoPor = data.guia.creadoPor; // 🙋 sale en el PDF ("Guía creada por")
 
     // 🚫 Ya no se descarga el PDF aquí: en iPhone abría el PDF encima de la página y se cortaba
     //    el guardado en el empaque/pedido ("Load failed"). Se imprime después con el botón PDF.

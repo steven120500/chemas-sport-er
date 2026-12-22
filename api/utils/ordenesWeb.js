@@ -444,6 +444,7 @@ export async function generarGuiaOrden(ordenId, { forzar = false, por = '' } = {
         fecha: `${fecha} ${hora}`,
       };
       const creada = await Guia.create({ ...datos, creadoPor: VENDEDOR_WEB });
+      datos.creadoPor = VENDEDOR_WEB; // 🙋 sale en el PDF ("Guía creada por")
       datos.numeroGuia = creada.numeroGuia; // 👈 el modelo lo cambia si ya existía
       numero = datos.numeroGuia;
     } else {
