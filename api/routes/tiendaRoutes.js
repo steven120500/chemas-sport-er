@@ -7,6 +7,7 @@ import History from '../models/History.js';
 import { requireAuth, requireSuper, escapeRegex } from '../middleware/auth.js';
 import { emitProductUpdate } from '../utils/realtime.js';
 import { apartarEmision, marcarEmision, soltarEmision } from '../utils/emisionTienda.js';
+import { anularFacturaInterna } from '../utils/alegraAnular.js';
 import { leerImpresiones, rebajarEnOpciones, rebajarEnHermanos, devolverImpresiones } from '../utils/dorsales.js';
 
 const router = express.Router();
@@ -415,16 +416,8 @@ async function anularEnAlegra(factura) {
     return { alegraAnulada: false, alegraAviso: `La factura ${factura.consecutivoOficial} es de Hacienda: hay que anularla en Alegra con nota de crédito.` };
   }
   try {
-    const credentials = Buffer.from(`${ALEGRA_EMAIL}:${ALEGRA_TOKEN}`).toString('base64');
-    const r = await fetch(`https://api.alegra.com/api/v1/invoices/${encodeURIComponent(factura.alegraId)}/void`, {
-      method: "POST",
-      headers: { "Authorization": `Basic ${credentials}`, "Content-Type": "application/json", "Accept": "application/json" },
-      body: JSON.stringify({ cause: "Venta anulada en la Tienda" }),
-      signal: AbortSignal.timeout(15000)
-    });
-    if (r.ok) return { alegraAnulada: true, alegraAviso: "" };
-    const detalle = await r.text().catch(() => "");
-    console.error(`🗑️ Alegra no anuló la factura ${factura.alegraId}: ${r.status} ${detalle.slice(0, 300)}`);
+    await anularFacturaInterna(factura.alegraId);
+    return { alegraAnulada: true, alegraAviso: "" };
   } catch (e) {
     console.error(`🗑️ Error anulando en Alegra la factura ${factura.alegraId}:`, e.message);
   }
