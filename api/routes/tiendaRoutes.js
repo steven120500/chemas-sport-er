@@ -6,6 +6,7 @@ import History from '../models/History.js';
 
 import { requireAuth, requireSuper, escapeRegex } from '../middleware/auth.js';
 import { emitProductUpdate } from '../utils/realtime.js';
+import { apartarEmision, marcarEmision, soltarEmision } from '../utils/emisionTienda.js';
 import { leerImpresiones, rebajarEnOpciones, rebajarEnHermanos, devolverImpresiones } from '../utils/dorsales.js';
 
 const router = express.Router();
@@ -390,7 +391,49 @@ router.get('/pdf/:alegraId', async (req, res) => {
   }
 });
 
+// 🧾 Crea la factura en Alegra. Con clave, si la petición se repite Alegra devuelve la misma factura (303) en vez de otra
+async function crearFacturaAlegra(credentials, payload, clave) {
+  const r = await fetch("https://api.alegra.com/api/v1/invoices?fields=pdf", {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "Authorization": `Basic ${credentials}`,
+      "Content-Type": "application/json",
+      ...(clave ? { "Idempotency-Key": clave } : {})
+    },
+    body: JSON.stringify(payload)
+  });
+  const data = await r.json();
+  if (r.status === 303 && data?.resource?.id) return { ok: true, status: 200, data: data.resource };
+  return { ok: r.ok, status: r.status, data };
+}
+
+// 🗑️ Anula en Alegra la factura INTERNA de una venta borrada (las de Hacienda llevan nota de crédito: se hacen a mano)
+async function anularEnAlegra(factura) {
+  if (!factura.alegraId) return { alegraAnulada: false, alegraAviso: "" };
+  if (factura.tipoEmision !== "interno") {
+    return { alegraAnulada: false, alegraAviso: `La factura ${factura.consecutivoOficial} es de Hacienda: hay que anularla en Alegra con nota de crédito.` };
+  }
+  try {
+    const credentials = Buffer.from(`${ALEGRA_EMAIL}:${ALEGRA_TOKEN}`).toString('base64');
+    const r = await fetch(`https://api.alegra.com/api/v1/invoices/${encodeURIComponent(factura.alegraId)}/void`, {
+      method: "POST",
+      headers: { "Authorization": `Basic ${credentials}`, "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify({ cause: "Venta anulada en la Tienda" }),
+      signal: AbortSignal.timeout(15000)
+    });
+    if (r.ok) return { alegraAnulada: true, alegraAviso: "" };
+    const detalle = await r.text().catch(() => "");
+    console.error(`🗑️ Alegra no anuló la factura ${factura.alegraId}: ${r.status} ${detalle.slice(0, 300)}`);
+  } catch (e) {
+    console.error(`🗑️ Error anulando en Alegra la factura ${factura.alegraId}:`, e.message);
+  }
+  return { alegraAnulada: false, alegraAviso: `La factura ${factura.consecutivoOficial} no se pudo anular en Alegra: anulala allá a mano.` };
+}
+
 router.post('/emitir', async (req, res) => {
+  let candado = null;      // 🔒 evita emitir dos veces la misma venta (utils/emisionTienda.js)
+  let yaEnAlegra = false;
   try {
     const {
       ventas,
@@ -411,6 +454,18 @@ router.post('/emitir', async (req, res) => {
     if (!ventas || !Array.isArray(ventas) || ventas.length === 0) {
       return res.status(400).json({ error: "No hay artículos seleccionados para facturar." });
     }
+
+    // 🔒 Doble toque o reintento de la misma venta: se devuelve la factura que ya salió, sin tocar Alegra ni el stock
+    const apartado = await apartarEmision(req.body.ventaId);
+    if (apartado.error) return res.status(409).json({ error: apartado.error });
+    if (apartado.factura) {
+      const f = apartado.factura;
+      return res.status(200).json({
+        success: true, yaEmitida: true, consecutivoOficial: f.consecutivoOficial, totalCobrado: f.totalCobrado,
+        correoEnviado: false, correoError: "", pdfUrl: f.pdfUrl || "", facturaTienda: f
+      });
+    }
+    candado = apartado.candado;
 
     const credentials = Buffer.from(`${ALEGRA_EMAIL}:${ALEGRA_TOKEN}`).toString('base64');
     let clientId = 2;
@@ -555,7 +610,7 @@ router.post('/emitir', async (req, res) => {
     });
 
     totalFactura = Number(totalFactura.toFixed(2));
-    const fechaActual = new Date().toISOString().split('T')[0];
+    const fechaActual = candado?.fecha || getHoyYMD(); // 📅 hora de CR, no UTC
 
     let paymentMethodAlegra = "CASH";
     if (metodoPago === "Datáfono") paymentMethodAlegra = "CARD";
@@ -583,26 +638,25 @@ router.post('/emitir', async (req, res) => {
     };
 
     // ?fields=pdf para que Alegra nos devuelva de una vez el enlace público al PDF de la factura
-    let alegraResponse = await fetch("https://api.alegra.com/api/v1/invoices?fields=pdf", {
-      method: "POST",
-      headers: { "Authorization": `Basic ${credentials}`, "Content-Type": "application/json" },
-      body: JSON.stringify(construirPayloadAlegra(paymentMethodAlegra))
+    let intento = await crearFacturaAlegra(credentials, construirPayloadAlegra(paymentMethodAlegra), candado?.clave);
+
+    // Solo si Alegra RECHAZÓ la de tarjeta (4xx); con un 5xx o un 409 pudo haber salido y se haría doble
+    const rechazada = (i) => !i.ok && i.status >= 400 && i.status < 500 && ![408, 409].includes(i.status);
+    if (rechazada(intento) && metodoPago === "Datáfono") {
+      intento = await crearFacturaAlegra(credentials, construirPayloadAlegra("TRANSFER"), candado ? `${candado.clave}-T` : "");
+    }
+
+    const alegraData = intento.data;
+    if (!intento.ok) {
+      if (rechazada(intento)) await soltarEmision(candado);
+      else await marcarEmision(candado, { estado: 'reintentar' });
+      return res.status(400).json({ error: alegraData?.message || "Error al generar factura en Alegra." });
+    }
+    yaEnAlegra = true;
+    await marcarEmision(candado, {
+      estado: 'facturada',
+      consecutivo: alegraData.numberTemplate?.fullNumber || String(alegraData.id || "")
     });
-
-    let alegraData = await alegraResponse.json();
-
-    if (!alegraResponse.ok && metodoPago === "Datáfono") {
-      alegraResponse = await fetch("https://api.alegra.com/api/v1/invoices?fields=pdf", {
-        method: "POST",
-        headers: { "Authorization": `Basic ${credentials}`, "Content-Type": "application/json" },
-        body: JSON.stringify(construirPayloadAlegra("TRANSFER"))
-      });
-      alegraData = await alegraResponse.json();
-    }
-
-    if (!alegraResponse.ok) {
-      return res.status(400).json({ error: alegraData.message || "Error al generar factura en Alegra." });
-    }
 
     if (tipo === "hacienda" && alegraData.id && (!alegraData.stamp || alegraData.stamp.legalStatus === "NOT_SENT")) {
       try {
@@ -750,6 +804,9 @@ router.post('/emitir', async (req, res) => {
       historyIds: historyIdsCreados
     });
 
+    await marcarEmision(candado, { estado: 'lista', facturaId: String(nuevaFacturaTienda._id), consecutivo: consecutivoOficial })
+      ?.catch((e) => console.error('⚠️ Candado de emisión:', e.message));
+
     return res.status(200).json({
       success: true,
       consecutivoOficial,
@@ -761,6 +818,8 @@ router.post('/emitir', async (req, res) => {
     });
   } catch (error) {
     console.error("❌ ERROR EN /api/tienda/emitir:", error);
+    // 🔒 No se supo si la factura salió: el reintento va con la misma clave, así Alegra no la hace dos veces
+    if (candado && !yaEnAlegra) await marcarEmision(candado, { estado: 'reintentar' }).catch(() => {});
     return res.status(500).json({ error: "Error del servidor al facturar en tienda." });
   }
 });
@@ -768,7 +827,8 @@ router.post('/emitir', async (req, res) => {
 // 🔒 Anular / quitar artículos de una venta ya registrada: solo el súper usuario
 router.delete('/:id', requireSuper, async (req, res) => {
   try {
-    const factura = await TiendaFactura.findById(req.params.id);
+    // 👈 Se borra de primero (atómico): con un doble toque el stock se devuelve una sola vez
+    const factura = await TiendaFactura.findByIdAndDelete(req.params.id);
     if (!factura) return res.status(404).json({ error: "Registro no encontrado." });
 
     const io = req.app.get('io');
@@ -805,9 +865,9 @@ router.delete('/:id', requireSuper, async (req, res) => {
       await History.deleteMany({ _id: { $in: factura.historyIds } }).catch(() => {});
     }
 
-    await TiendaFactura.findByIdAndDelete(req.params.id);
+    const alegra = await anularEnAlegra(factura);
 
-    return res.status(200).json({ success: true, devoluciones });
+    return res.status(200).json({ success: true, devoluciones, ...alegra });
   } catch (error) {
     console.error("❌ Error al anular factura de tienda:", error);
     return res.status(500).json({ error: "No se pudo anular el registro." });

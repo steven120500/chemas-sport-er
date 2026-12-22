@@ -286,6 +286,9 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
     }
   });
   const [emitiendoId, setEmitiendoId] = useState(null);
+  // 🔒 Contra el doble toque: refs (cambian al instante, sin esperar a que React vuelva a pintar)
+  const ventaConfirmadaRef = useRef(false);
+  const emitiendoRef = useRef(new Set());
 
   const [facturasEmitidas, setFacturasEmitidas] = useState([]);
   const [searchHistorialFilter, setSearchHistorialFilter] = useState("");
@@ -1147,7 +1150,9 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
 
   // 👈 El botón "Registrar" primero muestra el resumen; la venta se registra al confirmar
   const abrirResumenVenta = () => {
-    if (validarVentaParaRegistrar()) setResumenVentaAbierto(true);
+    if (!validarVentaParaRegistrar()) return;
+    ventaConfirmadaRef.current = false;
+    setResumenVentaAbierto(true);
   };
 
   const handleAgregarVentaATabla = () => {
@@ -1176,7 +1181,8 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
     }));
 
     const nuevaPendiente = {
-      _id: `pend_${Date.now()}`,
+      // 🔒 Código único de la venta: el servidor lo usa para no emitirla dos veces
+      _id: `pend_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
       esPendiente: true,
       consecutivoOficial: "PENDIENTE",
       fechaHora: getHoraActualCR(),
@@ -1247,6 +1253,7 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
 
   // 👈 esNueva = viene directo del "Confirmar y emitir" (todavía no está en la tabla)
   const handleEmitirDesdeTabla = async (facturaPendiente, { esNueva = false } = {}) => {
+    if (emitiendoRef.current.has(facturaPendiente._id)) return; // 🔒 ya se está emitiendo
     // 👈 La venta nueva entra a la tabla de una vez (se ve "Emitiendo…"); si la emisión falla queda "Por emitir" para reintentar
     if (esNueva) {
       setFacturasPendientes((prev) => [facturaPendiente, ...prev.filter((f) => f._id !== facturaPendiente._id)]);
@@ -1272,6 +1279,7 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
     }
 
     const payloadTienda = {
+      ventaId: facturaPendiente._id,
       ventas: facturaPendiente.ventas,
       tipo: facturaPendiente.tipo || "interno",
       precioManual: facturaPendiente.totalCobrado,
@@ -1300,6 +1308,7 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
       ventanaTiquete?.focus();
     } catch { /* sin ventana */ }
 
+    emitiendoRef.current.add(facturaPendiente._id);
     setEmitiendoId(facturaPendiente._id);
     const toastId = toastHOT.loading("Emitiendo comprobante oficial...");
 
@@ -1343,7 +1352,8 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
       try { ventanaTiquete?.close(); } catch { /* ya cerrada */ }
       toastHOT.error(`Error al emitir: ${error.message}${esNueva ? " · quedó en la tabla como \"Por emitir\" para reintentar" : ""}`, { id: toastId, duration: 6000 });
     } finally {
-      setEmitiendoId(null);
+      emitiendoRef.current.delete(facturaPendiente._id);
+      setEmitiendoId((id) => (id === facturaPendiente._id ? null : id));
     }
   };
 
@@ -1434,6 +1444,8 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
 
                 const resDel = await fetch(`${API_BASE}/api/tienda/${factura._id}`, { method: "DELETE" });
                 if (!resDel.ok) throw new Error("No se pudo actualizar la factura original");
+                const datosDel = await resDel.json().catch(() => ({}));
+                if (datosDel.alegraAviso) toastHOT.error(datosDel.alegraAviso, { duration: 10000 });
 
                 const payloadReajuste = {
                   ventas: nuevasVentas,
@@ -1569,7 +1581,9 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
                       })
                     );
                   }
-                  toastHOT.success("Factura anulada correctamente.");
+                  const datosDel = await res.json().catch(() => ({}));
+                  toastHOT.success(datosDel.alegraAnulada ? "Factura anulada aquí y en Alegra." : "Factura anulada correctamente.");
+                  if (datosDel.alegraAviso) toastHOT.error(datosDel.alegraAviso, { duration: 10000 });
                   fetchResumenTienda();
                 }
               } catch (e) {
@@ -2553,8 +2567,10 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
                   className="md-btn is-success"
                   onClick={() => {
                     // 🔒 Toda venta se emite al confirmar (interno como mínimo); si falla queda pendiente para reintentar
+                    // 🔒 Mientras el modal se cierra el botón sigue ahí: un segundo toque no hace nada
+                    if (ventaConfirmadaRef.current) return;
                     const nueva = handleAgregarVentaATabla();
-                    if (nueva) { close(); handleEmitirDesdeTabla(nueva, { esNueva: true }); }
+                    if (nueva) { ventaConfirmadaRef.current = true; close(); handleEmitirDesdeTabla(nueva, { esNueva: true }); }
                   }}
                 >
                   <FaCheckCircle size={14} /> Confirmar y emitir · {fmt(totalCalculadoForm)}

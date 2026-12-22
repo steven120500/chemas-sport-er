@@ -5,7 +5,7 @@
 // - Escape, click en el fondo y la X cierran con animación de salida.
 // - Se renderiza con createPortal: el backdrop-filter / transform de un padre recortaría el position: fixed.
 // - `children` y `footer` pueden ser funciones que reciben `close` (cierra con animación).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { FaTimes } from "react-icons/fa";
@@ -44,7 +44,13 @@ export default function ModalShell({
   const reduce = useReducedMotion();
 
   // 👈 Cierra con animación; onClose se llama al terminar la salida
-  const close = useCallback(() => setVisible(false), []);
+  // 🔒 La tarjeta deja de recibir toques al instante: durante la salida framer deja los botones con los datos
+  // viejos y un doble toque repetía la acción (ventas duplicadas en la Tienda)
+  const cardRef = useRef(null);
+  const close = useCallback(() => {
+    if (cardRef.current) cardRef.current.style.pointerEvents = "none";
+    setVisible(false);
+  }, []);
 
   // Bloquear scroll del fondo (restaura el valor anterior, por si hay modales anidados)
   useEffect(() => {
@@ -87,6 +93,7 @@ export default function ModalShell({
             transition={{ duration: 0.2 }}
           />
           <motion.div
+            ref={cardRef}
             className={`md-card md-${size} ${className}`}
             {...cardMotion}
             transition={reduce ? { duration: 0.15 } : { type: "spring", damping: 30, stiffness: 340 }}
