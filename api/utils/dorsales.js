@@ -5,6 +5,7 @@
 // Se guarda exactamente qué se rebajó (History.dorsalRefundData.descontados) para devolver lo mismo al anular.
 import Product from '../models/Product.js';
 import { emitProductUpdate } from './realtime.js';
+import { cambiarProducto } from './stockAtomico.js';
 
 /** "  Fermín " → "FERMIN" (sin tildes, mayúsculas, espacios simples) */
 export const normDorsal = (s) =>
@@ -128,13 +129,14 @@ export async function rebajarEnHermanos(product, impresiones, io) {
   const descontados = [];
   if (!impresiones.length) return descontados;
   for (const prod of await hermanosDe(product)) {
-    const opciones = (prod.dorsalOptions || []).map((o) => (o.toObject ? o.toObject() : { ...o }));
-    const hechos = rebajarEnOpciones(opciones, impresiones);
-    if (!hechos.length) continue;
-    prod.dorsalOptions = opciones;
-    prod.markModified('dorsalOptions');
-    await prod.save();
-    if (io) emitProductUpdate(io, prod.toObject());
+    const cambio = await cambiarProducto(prod._id, (doc) => {
+      const opciones = (doc.dorsalOptions || []).map((o) => ({ ...o }));
+      const hechos = rebajarEnOpciones(opciones, impresiones);
+      return hechos.length ? { vigilar: ['dorsalOptions'], set: { dorsalOptions: opciones }, hechos } : null;
+    });
+    if (!cambio) continue;
+    const { hechos } = cambio;
+    if (io) emitProductUpdate(io, (await Product.findById(prod._id))?.toObject());
     hechos.forEach((h) => descontados.push({ productId: String(prod._id), ...h }));
   }
   return descontados;
@@ -184,22 +186,20 @@ export async function devolverImpresiones(historyEntry, product, io) {
 
   let devueltas = 0;
   for (const [id, imps] of porProducto) {
-    const prod = await Product.findById(id);
-    if (!prod) continue;
-    const opciones = (prod.dorsalOptions || []).map((o) => (o.toObject ? o.toObject() : { ...o }));
-    let cambio = false;
-    for (const imp of imps) {
-      const opt = opciones.find((o) => esMismaImpresion(o, imp));
-      if (!opt) continue; // la impresión ya no existe en ese producto
-      opt.quantity = (Number(opt.quantity) || 0) + imp.qty;
-      devueltas += imp.qty;
-      cambio = true;
-    }
+    const cambio = await cambiarProducto(id, (doc) => {
+      const opciones = (doc.dorsalOptions || []).map((o) => ({ ...o }));
+      let n = 0;
+      for (const imp of imps) {
+        const opt = opciones.find((o) => esMismaImpresion(o, imp));
+        if (!opt) continue; // la impresión ya no existe en ese producto
+        opt.quantity = (Number(opt.quantity) || 0) + imp.qty;
+        n += imp.qty;
+      }
+      return n ? { vigilar: ['dorsalOptions'], set: { dorsalOptions: opciones }, n } : null;
+    });
     if (!cambio) continue;
-    prod.dorsalOptions = opciones;
-    prod.markModified('dorsalOptions');
-    await prod.save();
-    if (io) emitProductUpdate(io, prod.toObject());
+    devueltas += cambio.n;
+    if (io) emitProductUpdate(io, (await Product.findById(id))?.toObject());
   }
   return devueltas;
 }

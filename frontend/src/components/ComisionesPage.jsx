@@ -836,7 +836,7 @@ export default function ComisionesPage({ isSuperUser = false, user = null }) {
       if (!res.ok) throw new Error(resData.error || `Error ${res.status} del servidor al anular`);
       setLogs((prev) => prev.filter((l) => l._id !== venta._id));
       setVentasSeleccionadas((prev) => prev.filter((v) => v._id !== venta._id));
-      toastHOT.success("Venta anulada. Camisetas devueltas al inventario.", { style: { background: "#000", color: "#fff", fontWeight: "bold" } });
+      toastHOT.success(resData.message || "Venta anulada.", { style: { background: "#000", color: "#fff", fontWeight: "bold" } });
     } catch (err) {
       toastHOT.error(err.message || "No se pudo anular la venta.");
     } finally {
@@ -855,7 +855,9 @@ export default function ComisionesPage({ isSuperUser = false, user = null }) {
       <div className="text-center p-2 text-black font-sans">
         <p className="font-black text-sm mb-1">¿Anular esta venta?</p>
         <p className="text-xs text-zinc-600 mb-3">
-          Se sumarán <strong>{venta.totalUnidades} camiseta(s)</strong> ({venta.tallasTexto || "talla vendida"}) al stock y se descontará del vendedor <strong>{venta.vendedor}</strong>.
+          {venta.unidadesReales === 0
+            ? <>Esa venta no había rebajado stock, así que no se suma nada</>
+            : <>Se sumarán <strong>{venta.totalUnidades} camiseta(s)</strong> ({venta.tallasTexto || "talla vendida"}) al stock</>} y se descontará del vendedor <strong>{venta.vendedor}</strong>.
         </p>
         <div className="flex gap-2 justify-center">
           <button onClick={() => { toastHOT.dismiss(t.id); ejecutarAnulacion(venta); }} className="bg-red-600 text-white px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-red-700 cursor-pointer">Sí, Anular</button>

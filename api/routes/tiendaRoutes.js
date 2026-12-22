@@ -6,6 +6,8 @@ import History from '../models/History.js';
 
 import { requireAuth, requireSuper, escapeRegex } from '../middleware/auth.js';
 import { emitProductUpdate } from '../utils/realtime.js';
+import { cambiarProducto } from '../utils/stockAtomico.js';
+import EmisionTienda from '../models/EmisionTienda.js';
 import { apartarEmision, marcarEmision, soltarEmision } from '../utils/emisionTienda.js';
 import { anularFacturaInterna } from '../utils/alegraAnular.js';
 import { leerImpresiones, rebajarEnOpciones, rebajarEnHermanos, devolverImpresiones } from '../utils/dorsales.js';
@@ -119,50 +121,46 @@ export async function ajustarStockPorUbicacion({
       etiquetaHistorial = "Tienda";
     }
 
-    const objUbicacion = { ...(product[campoDB] || {}) };
-    const claveReal = Object.keys(objUbicacion).find(
-      (k) => k.trim().toUpperCase() === tallaLimpia
-    ) || tallaLimpia;
-
-    const antes = Number(objUbicacion[claveReal] ?? 0);
     const cambio = Number(cantidad) * Number(delta);
-    const despues = Math.max(0, Math.trunc(antes + cambio));
+    // 🔒 Atómico (utils/stockAtomico.js): dos ventas de la misma camiseta a la vez rebajan las dos
+    const hecho = await cambiarProducto(product._id, (doc) => {
+      const objUbicacion = { ...(doc[campoDB] || {}) };
+      const claveReal = Object.keys(objUbicacion).find((k) => k.trim().toUpperCase() === tallaLimpia) || tallaLimpia;
+      const antes = Number(objUbicacion[claveReal] ?? 0) || 0;
+      const despues = Math.max(0, Math.trunc(antes + cambio));
+      objUbicacion[claveReal] = despues;
+      const r = { vigilar: [campoDB], set: { [campoDB]: objUbicacion }, claveReal, antes, despues, imps: [], descontadosAqui: [] };
 
-    objUbicacion[claveReal] = despues;
-    product[campoDB] = objUbicacion;
-    product.markModified(campoDB);
+      if (delta < 0 && antes > despues) {
+        const movimiento = { date: new Date().toISOString(), quantity: antes - despues };
+        const historial = Array.isArray(doc.popularCountHistory) ? doc.popularCountHistory : [];
+        if (Array.isArray(doc.popularCountHistory)) r.push = { popularCountHistory: movimiento };
+        else r.set.popularCountHistory = [movimiento];
+        const now = new Date();
+        const totalMonth = [...historial, movimiento]
+          .filter((entry) => {
+            const d = new Date(entry.date);
+            return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+          })
+          .reduce((sum, e) => sum + Number(e.quantity || 0), 0);
+        r.set.isPopular = totalMonth >= 10;
 
-    if (delta < 0 && antes > despues) {
-      const restadas = antes - despues;
-      if (!Array.isArray(product.popularCountHistory)) {
-        product.popularCountHistory = [];
+        // 👕 Impresiones: una por camiseta rebajada (solo si la camiseta tiene dorsales y queda > 0)
+        if (doc.isNumerable) r.imps = (Array.isArray(impresiones) ? impresiones : []).slice(0, antes - despues);
+        if (r.imps.length) {
+          const opciones = (doc.dorsalOptions || []).map((o) => ({ ...o }));
+          r.descontadosAqui = rebajarEnOpciones(opciones, r.imps);
+          if (r.descontadosAqui.length) {
+            r.vigilar.push('dorsalOptions');
+            r.set.dorsalOptions = opciones;
+          }
+        }
       }
-      product.popularCountHistory.push({ date: new Date().toISOString(), quantity: restadas });
-      const now = new Date();
-      const totalMonth = product.popularCountHistory
-        .filter((entry) => {
-          const d = new Date(entry.date);
-          return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-        })
-        .reduce((sum, e) => sum + Number(e.quantity || 0), 0);
-      product.isPopular = totalMonth >= 10;
-    }
-
-    // 👕 Impresiones: una por camiseta rebajada (solo si la camiseta tiene dorsales y queda > 0)
-    const imps = (delta < 0 && product.isNumerable && antes > despues)
-      ? (Array.isArray(impresiones) ? impresiones : []).slice(0, antes - despues)
-      : [];
-    let descontadosAqui = [];
-    if (imps.length) {
-      const opciones = (product.dorsalOptions || []).map((o) => (o.toObject ? o.toObject() : { ...o }));
-      descontadosAqui = rebajarEnOpciones(opciones, imps);
-      if (descontadosAqui.length) {
-        product.dorsalOptions = opciones;
-        product.markModified('dorsalOptions');
-      }
-    }
-
-    await product.save();
+      return r;
+    });
+    if (!hecho) return { product: null, historyId: null, dorsalesDescontados: [] };
+    const { claveReal, antes, despues, imps, descontadosAqui } = hecho;
+    product = (await Product.findById(product._id)) || product;
 
     const dorsalesDescontados = descontadosAqui.map((h) => ({ productId: String(product._id), ...h }));
     if (imps.length) {
@@ -208,7 +206,8 @@ export async function ajustarStockPorUbicacion({
     return {
       product: updatedObj,
       historyId: historyDoc ? String(historyDoc._id) : null,
-      dorsalesDescontados
+      dorsalesDescontados,
+      rebajadas: Math.max(0, antes - despues) // cuántas salieron de verdad (0 si no había)
     };
   } catch (err) {
     console.error("⚠️ Error ajustando stock en Tienda:", err);
@@ -425,6 +424,34 @@ async function anularEnAlegra(factura) {
   return { alegraAnulada: false, alegraAviso: `La factura ${factura.consecutivoOficial} no se pudo anular en Alegra: anulala allá a mano.` };
 }
 
+/** Camisetas de la venta que ya no alcanzan en su ubicación: ["Saprissa (Nacional) talla M en Tienda (quedan 0)"] */
+async function faltantesDeStock(ventas) {
+  const pedidas = new Map();
+  for (const v of ventas) {
+    if (!v || esAbonoTienda(v) || !/^[a-f\d]{24}$/i.test(String(v.productId || ''))) continue;
+    const talla = String(v.talla || v.items?.[0]?.talla || '').replace(/^\d+\s*x\s+/i, '').trim().toUpperCase();
+    if (!talla) continue;
+    const ubicacion = v.ubicacion || v.items?.[0]?.tienda || 'Tienda';
+    const k = `${v.productId}|${ubicacion}|${talla}`;
+    const p = pedidas.get(k) || { ...v, talla, ubicacion, cant: 0 };
+    p.cant += Number(v.totalUnidades) || 1;
+    pedidas.set(k, p);
+  }
+  if (!pedidas.size) return [];
+  const productos = await Product.find({ _id: { $in: [...pedidas.values()].map((p) => p.productId) } }, 'tienda stock bodega').lean();
+  const porId = new Map(productos.map((p) => [String(p._id), p]));
+  const faltan = [];
+  for (const p of pedidas.values()) {
+    const ubi = limpiarTexto(p.ubicacion);
+    const campo = /bodega ?1|^stock$/.test(ubi) ? 'stock' : /bodega ?2|^bodega$/.test(ubi) ? 'bodega' : 'tienda';
+    const mapa = porId.get(String(p.productId))?.[campo] || {};
+    const clave = Object.keys(mapa).find((t) => t.trim().toUpperCase() === p.talla);
+    const hay = Number(mapa[clave]) || 0;
+    if (hay < p.cant) faltan.push(`${p.item} talla ${p.talla} en ${p.ubicacion} (${hay === 1 ? 'queda 1' : `quedan ${hay}`})`);
+  }
+  return faltan;
+}
+
 router.post('/emitir', async (req, res) => {
   let candado = null;      // 🔒 evita emitir dos veces la misma venta (utils/emisionTienda.js)
   let yaEnAlegra = false;
@@ -447,6 +474,15 @@ router.post('/emitir', async (req, res) => {
 
     if (!ventas || !Array.isArray(ventas) || ventas.length === 0) {
       return res.status(400).json({ error: "No hay artículos seleccionados para facturar." });
+    }
+
+    // 🚫 ¿Hay stock de todo? Se avisa ANTES de cobrar; la Tienda decide si igual la vende (aceptarSinStock).
+    // Solo si la pantalla lo sabe manejar (avisarSinStock) y si la venta no se había empezado a emitir.
+    if (req.body.avisarSinStock && !req.body.aceptarSinStock && !(await EmisionTienda.exists({ _id: String(req.body.ventaId || '') }))) {
+      const faltantes = await faltantesDeStock(ventas);
+      if (faltantes.length) {
+        return res.status(409).json({ code: 'SIN_STOCK', error: `No hay stock de: ${faltantes.join(', ')}.`, faltantes });
+      }
     }
 
     // 🔒 Doble toque o reintento de la misma venta: se devuelve la factura que ya salió, sin tocar Alegra ni el stock
@@ -724,6 +760,7 @@ router.post('/emitir', async (req, res) => {
       // 👕 Lo rebajado lo calcula siempre el backend (al re-emitir llega la copia vieja de la venta)
       const impresionesVenta = leerImpresiones({ purchasedDorsals: v.dorsales }).slice(0, cantVenta);
       delete v.dorsalesDescontados;
+      delete v.unidadesRebajadas;
 
       // 👈 Abonos / saldos / ingresos extra: solo suman a caja, nunca tocan stock ni crean historial (no comisionan)
       if (tallaVenta && !esAbonoTienda(v) && !String(v.item || "").toLowerCase().includes("envio gam")) {
@@ -740,6 +777,9 @@ router.post('/emitir', async (req, res) => {
           impresiones: impresionesVenta,
           io
         });
+
+        // 📦 Lo que salió de verdad: al anular se devuelve eso (si no había stock, no se inventa una camiseta)
+        if (resultado.product) v.unidadesRebajadas = resultado.rebajadas;
 
         if (resultado.dorsalesDescontados?.length) {
           v.dorsalesDescontados = resultado.dorsalesDescontados;
@@ -835,9 +875,9 @@ router.delete('/:id', requireSuper, async (req, res) => {
         if (v && !esAbonoTienda(v) && (v.productId || v.item)) {
           const ubicacionOrigen = v.ubicacion || (v.items && v.items[0]?.tienda) || "Tienda";
           const tallaOrigen = v.talla || (v.items && v.items[0]?.talla) || v.tallasTexto;
-          const cantOrigen = Number(v.totalUnidades) || 1;
+          const cantOrigen = Number.isFinite(v.unidadesRebajadas) ? v.unidadesRebajadas : (Number(v.totalUnidades) || 1);
 
-          if (tallaOrigen && !String(v.item || "").toLowerCase().includes("envio gam")) {
+          if (tallaOrigen && cantOrigen > 0 && !String(v.item || "").toLowerCase().includes("envio gam")) {
             await ajustarStockPorUbicacion({
               productId: v.productId,
               itemNombre: v.item,

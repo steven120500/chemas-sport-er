@@ -75,6 +75,9 @@ const ordenWebSchema = new mongoose.Schema(
       estado: { type: String, enum: ['facturando', 'lista', 'error', 'omitida'] }, // omitida = pago de prueba
       tipo: { type: String, enum: ['hacienda', 'interno'] }, // electrónica (Hacienda) o interna
       alegraId: String,
+      clave: String, // 🔒 Idempotency-Key de Alegra mientras se factura (o si quedó en duda): evita la factura doble
+      fechaClave: String,
+      claveAt: Date,
       consecutivo: String,
       pdfUrl: String,
       correoEnviado: Boolean,

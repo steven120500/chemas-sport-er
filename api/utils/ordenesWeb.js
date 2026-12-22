@@ -19,6 +19,8 @@ import { pdfGuiaCorreos } from './guiaPdfCorreos.js';
 import Guia from '../models/Guia.js';
 import { empaqueDeOrdenWeb, empaquesWebPendientes, guiaWebAEmpaque } from './empaqueWeb.js';
 import { readFileSync } from 'fs';
+import { randomUUID } from 'crypto';
+import History from '../models/History.js';
 import { planConEntrega, textoEnvio } from './fechasEnvio.js'; // 📦 cuándo sale / cuándo llega
 
 // 📦 Orden en que se toma el inventario de una venta web (si una ubicación no alcanza, sigue con la próxima)
@@ -175,11 +177,16 @@ export async function rebajarStockOrden(ordenId, io) {
           impresiones: impresiones.splice(0, tomar),
           io,
         });
+        const rebajadas = r.product ? r.rebajadas : 0; // si otra venta se la llevó en ese instante, sigue con la próxima ubicación
+        if (!rebajadas) {
+          if (r.historyId) await History.deleteOne({ _id: r.historyId }).catch(() => {});
+          continue;
+        }
         movimientos.push({
-          itemIndex, productId: item.productId, talla: item.talla, ubicacion: ubi.etiqueta, cantidad: tomar,
+          itemIndex, productId: item.productId, talla: item.talla, ubicacion: ubi.etiqueta, cantidad: rebajadas,
           historyId: r.historyId || '', dorsalesDescontados: r.dorsalesDescontados || [],
         });
-        pendiente -= tomar;
+        pendiente -= rebajadas;
       }
       if (pendiente > 0) faltantes.push(`${pendiente}x ${item.name} (talla ${item.talla}): no había stock suficiente al pagar`);
     }
@@ -208,13 +215,16 @@ export async function rebajarStockOrden(ordenId, io) {
    ======================================================== */
 const tipoIdAlegra = (cedula = '') => (cedula.length === 10 ? 'CJ' : cedula.length >= 11 ? 'DIMEX' : 'CF');
 
-async function alegra(path, { method = 'GET', body } = {}) {
+async function alegra(path, { method = 'GET', body, clave } = {}) {
   const r = await fetch(`https://api.alegra.com/api/v1${path}`, {
     method,
-    headers: { Authorization: `Basic ${alegraAuth()}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: { Authorization: `Basic ${alegraAuth()}`, 'Content-Type': 'application/json', Accept: 'application/json', ...(clave ? { 'Idempotency-Key': clave } : {}) },
+    ...(clave ? { redirect: 'manual' } : {}),
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await r.json().catch(() => ({}));
+  // 🔒 Petición repetida con la misma clave: Alegra devuelve la factura que ya había hecho (303)
+  if (r.status === 303 && data?.resource?.id) return { ok: true, status: 200, data: data.resource };
   return { ok: r.ok, status: r.status, data };
 }
 
@@ -268,7 +278,12 @@ export async function facturarOrden(ordenId, { forzar = false, tipo } = {}) {
     { new: true }
   );
   if (!orden) return null;
-  const esInterna = tipo ? tipo === 'interno' : orden.facturaElectronica === false;
+  // 🔒 Si el intento anterior quedó en duda (Alegra no contestó o dio 5xx) la factura pudo haber salido:
+  //    se repite IGUAL (misma clave, fecha y tipo) y Alegra devuelve esa en vez de hacer otra.
+  const previa = orden.factura?.clave ? orden.factura : null;
+  const esInterna = previa ? previa.tipo === 'interno' : tipo ? tipo === 'interno' : orden.facturaElectronica === false;
+  const clave = previa?.clave || randomUUID();
+  let enDuda = Boolean(previa);
 
   try {
     const credentials = alegraAuth();
@@ -299,7 +314,15 @@ export async function facturarOrden(ordenId, { forzar = false, tipo } = {}) {
     }
 
     const total = items.reduce((s, it) => s + it.price * it.quantity, 0);
-    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' }); // YYYY-MM-DD en hora de CR
+    const hoy = previa?.fechaClave || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' }); // YYYY-MM-DD en hora de CR
+    // Alegra recuerda la clave 24 h: después de eso ya no protege, hay que revisar allá primero
+    if (previa && Date.now() - new Date(previa.claveAt || 0).getTime() > 23 * 60 * 60 * 1000) {
+      enDuda = false; // el próximo intento ya va como factura nueva
+      throw new Error('La factura quedó a medias hace más de un día: revisá en Alegra si salió. Si no está, volvé a tocar Facturar.');
+    }
+    if (!previa) {
+      await OrdenWeb.updateOne({ _id: orden._id }, { $set: { 'factura.clave': clave, 'factura.fechaClave': hoy, 'factura.claveAt': new Date(), 'factura.tipo': esInterna ? 'interno' : 'hacienda' } });
+    }
     const payload = (metodo) => ({
       date: hoy,
       dueDate: hoy,
@@ -315,8 +338,12 @@ export async function facturarOrden(ordenId, { forzar = false, tipo } = {}) {
       observations: `Venta en línea · Orden ${orden.orderNumber} · Tilopay ${orden.tilopay?.idTransaccion || ''}`.trim(),
     });
 
-    let r = await alegra('/invoices?fields=pdf', { method: 'POST', body: payload('CARD') });
-    if (!r.ok) r = await alegra('/invoices?fields=pdf', { method: 'POST', body: payload('TRANSFER') }); // mismo respaldo que la Tienda
+    const rechazada = (x) => !x.ok && x.status >= 400 && x.status < 500 && ![408, 409].includes(x.status);
+    enDuda = true;
+    let r = await alegra('/invoices?fields=pdf', { method: 'POST', body: payload('CARD'), clave });
+    // Solo si Alegra la RECHAZÓ (4xx); con un 5xx pudo haber salido y se haría doble (igual que la Tienda)
+    if (rechazada(r)) r = await alegra('/invoices?fields=pdf', { method: 'POST', body: payload('TRANSFER'), clave: `${clave}-T` });
+    if (rechazada(r)) enDuda = false;
     if (!r.ok) throw new Error(r.data?.message || `Alegra respondió ${r.status}`);
     const inv = r.data;
 
@@ -358,7 +385,10 @@ export async function facturarOrden(ordenId, { forzar = false, tipo } = {}) {
     console.log(`🧾 Orden web ${orden.orderNumber} facturada en Alegra (${inv.numberTemplate?.fullNumber || inv.id})`);
   } catch (err) {
     console.error(`❌ Facturando ${orden.orderNumber}:`, err.message);
-    await OrdenWeb.updateOne({ _id: orden._id }, { 'factura.estado': 'error', 'factura.error': err.message, 'factura.at': new Date() });
+    await OrdenWeb.updateOne({ _id: orden._id }, {
+      $set: { 'factura.estado': 'error', 'factura.error': err.message, 'factura.at': new Date() },
+      ...(enDuda ? {} : { $unset: { 'factura.clave': 1, 'factura.fechaClave': 1, 'factura.claveAt': 1 } }),
+    });
   }
   return OrdenWeb.findById(orden._id);
 }

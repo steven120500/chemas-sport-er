@@ -7,9 +7,10 @@ import multer from 'multer';
 
 import { requireAuth, requireRole, canSeeHidden, escapeRegex } from '../middleware/auth.js';
 import { emitProductUpdate } from '../utils/realtime.js';
-import { agregarVentasAEmpaque, marcarVentaAnulada } from '../utils/empaques.js'; // 📦 Empaque (pedidos por alistar)
+import { agregarVentasAEmpaque } from '../utils/empaques.js'; // 📦 Empaque (pedidos por alistar)
+import { rutaAnular } from '../utils/anularVenta.js';
 import { catalogoCacheado } from '../utils/catalogoCache.js'; // ⚡ caché del catálogo público
-import { leerImpresiones, rebajarEnOpciones, rebajarEnHermanos, devolverImpresiones, esMismaImpresion, cambiosManuales, sincronizarManualEnHermanos, emparejarImpresiones } from '../utils/dorsales.js';
+import { leerImpresiones, rebajarEnOpciones, rebajarEnHermanos, esMismaImpresion, cambiosManuales, sincronizarManualEnHermanos, emparejarImpresiones } from '../utils/dorsales.js';
 
 const router = express.Router();
 
@@ -653,84 +654,7 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
 });
 
 /* ================== 🗑️ ANULAR VENTA Y DEVOLVER STOCK ================== */
-router.post('/anular/:id', requireAuth, async (req, res) => {
-  try {
-    const { item, items } = req.body; 
-
-    const historyEntry = await History.findById(req.params.id);
-
-    if (!items || !Array.isArray(items) || items.length === 0) {
-      if (historyEntry) { await History.findByIdAndDelete(req.params.id); marcarVentaAnulada(req.params.id, req.user?.name, req.app.get('io')); } // 📦
-      return res.json({ success: true, message: "Historial borrado (no se detectaron tallas)." });
-    }
-
-    let nameQuery = (item || "").trim();
-    let typeQuery = null;
-
-    const lastParen = nameQuery.lastIndexOf("(");
-    if (lastParen !== -1) {
-      typeQuery = nameQuery.substring(lastParen + 1, nameQuery.length - 1).trim(); 
-      nameQuery = nameQuery.substring(0, lastParen).trim(); 
-    }
-
-    const escapedName = nameQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    
-    let queryExact = { name: new RegExp(`^${escapedName}$`, "i") };
-    if (typeQuery) queryExact.type = new RegExp(`^${typeQuery}$`, "i");
-
-    let product = await Product.findOne(queryExact);
-
-    if (!product) {
-      product = await Product.findOne({ name: new RegExp(escapedName, "i") });
-    }
-
-    if (!product) {
-       if (historyEntry) { await History.findByIdAndDelete(req.params.id); marcarVentaAnulada(req.params.id, req.user?.name, req.app.get('io')); } // 📦
-       return res.json({ success: true, message: "Historial borrado (El producto original ya no existe)." });
-    }
-
-    const updatedTienda = { ...(product.tienda || {}) };
-    const updatedStock = { ...(product.stock || {}) };
-    const updatedBodega = { ...(product.bodega || {}) };
-
-    items.forEach(({ tienda, talla }) => {
-      if (talla) {
-        const ubicacionLower = (tienda || "").toLowerCase();
-        if (ubicacionLower === "tienda" || ubicacionLower.includes("tienda #1")) {
-          updatedTienda[talla] = (Number(updatedTienda[talla]) || 0) + 1;
-        } else if (ubicacionLower.includes("bodega 2") || ubicacionLower.includes("tienda #2")) {
-          updatedBodega[talla] = (Number(updatedBodega[talla]) || 0) + 1;
-        } else {
-          updatedStock[talla] = (Number(updatedStock[talla]) || 0) + 1;
-        }
-      }
-    });
-
-    product.tienda = updatedTienda;
-    product.stock = updatedStock;
-    product.bodega = updatedBodega;
-    product.markModified('tienda');
-    product.markModified('stock');
-    product.markModified('bodega');
-    await product.save();
-
-    const io = req.app.get('io');
-
-    // 👕 Devolver las impresiones que se rebajaron (este producto y su hermano Player/Fan)
-    await devolverImpresiones(historyEntry, product, io);
-
-    if (historyEntry) { await History.findByIdAndDelete(req.params.id); marcarVentaAnulada(req.params.id, req.user?.name, req.app.get('io')); } // 📦
-    
-    if (io) {
-      emitProductUpdate(io, product.toObject());
-    }
-
-    res.json({ success: true, message: "Venta anulada, stock de camisa y dorsal devueltos correctamente." });
-  } catch (error) {
-    console.error("Error al anular venta:", error);
-    res.status(500).json({ error: "Error interno al anular la venta" });
-  }
-});
+router.post('/anular/:id', requireAuth, rutaAnular); // respaldo de /api/sales/anular (misma lógica)
 
 
 /* ========================== Eliminar Producto ========================= */

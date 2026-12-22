@@ -1255,8 +1255,23 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
     return nuevaPendiente; // 👈 se emite de una vez al confirmar (como mínimo interno)
   };
 
+  // 🚫 El sistema dice que ya no hay: todavía no se facturó nada. Se vende igual (la camiseta está en la mano) o se deja "Por emitir"
+  const avisarSinStock = (facturaPendiente, faltantes) => {
+    toastHOT((t) => (
+      <div className="text-center p-2 text-black font-sans">
+        <p className="font-black text-sm mb-1">Según el sistema no hay stock</p>
+        {faltantes.map((f) => <p key={f} className="text-xs text-gray-600 mb-1">{f}</p>)}
+        <p className="text-xs text-gray-600 mb-3">Todavía no se emitió. Si tenés la camiseta en la mano podés venderla igual.</p>
+        <div className="flex gap-2 justify-center">
+          <button onClick={() => { toastHOT.dismiss(t.id); handleEmitirDesdeTabla(facturaPendiente, { aceptarSinStock: true }); }} className="bg-red-600 text-white px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-red-700 cursor-pointer">Vender igual</button>
+          <button onClick={() => { toastHOT.dismiss(t.id); fetchResumenTienda(); }} className="bg-gray-100 text-gray-700 px-4 py-2 rounded-xl text-xs font-bold hover:bg-gray-200 cursor-pointer">No, dejarla por emitir</button>
+        </div>
+      </div>
+    ), { duration: Infinity, id: `sin-stock-${facturaPendiente._id}` });
+  };
+
   // 👈 esNueva = viene directo del "Confirmar y emitir" (todavía no está en la tabla)
-  const handleEmitirDesdeTabla = async (facturaPendiente, { esNueva = false } = {}) => {
+  const handleEmitirDesdeTabla = async (facturaPendiente, { esNueva = false, aceptarSinStock = false } = {}) => {
     if (emitiendoRef.current.has(facturaPendiente._id)) return; // 🔒 ya se está emitiendo
     // 👈 La venta nueva entra a la tabla de una vez (se ve "Emitiendo…"); si la emisión falla queda "Por emitir" para reintentar
     if (esNueva) {
@@ -1284,6 +1299,8 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
 
     const payloadTienda = {
       ventaId: facturaPendiente._id,
+      avisarSinStock: true, // 🚫 si algo ya no está, el servidor avisa antes de cobrar (409 SIN_STOCK)
+      aceptarSinStock,
       ventas: facturaPendiente.ventas,
       tipo: facturaPendiente.tipo || "interno",
       precioManual: facturaPendiente.totalCobrado,
@@ -1323,6 +1340,12 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
         body: JSON.stringify(payloadTienda)
       });
       const data = await response.json();
+      if (data.code === "SIN_STOCK") {
+        try { ventanaTiquete?.close(); } catch { /* ya cerrada */ }
+        toastHOT.dismiss(toastId);
+        avisarSinStock(facturaPendiente, data.faltantes || []);
+        return;
+      }
       if (!response.ok) throw new Error(data.error || "No se pudo emitir el comprobante");
 
       toastHOT.success(`¡Factura #${data.consecutivoOficial} emitida con éxito!`, { id: toastId });
