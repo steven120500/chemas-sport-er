@@ -833,8 +833,10 @@ router.delete('/:id', requireSuper, async (req, res) => {
 
     const io = req.app.get('io');
     const devoluciones = [];
+    // 📦 ?devolverStock=0 → se anula sin tocar el stock (ej. venta repetida que no rebajó, o camiseta dañada)
+    const devolverStock = req.query.devolverStock !== '0';
 
-    if (Array.isArray(factura.ventas)) {
+    if (devolverStock && Array.isArray(factura.ventas)) {
       for (const v of factura.ventas) {
         if (v && !esAbonoTienda(v) && (v.productId || v.item)) {
           const ubicacionOrigen = v.ubicacion || (v.items && v.items[0]?.tienda) || "Tienda";
@@ -867,7 +869,7 @@ router.delete('/:id', requireSuper, async (req, res) => {
 
     const alegra = await anularEnAlegra(factura);
 
-    return res.status(200).json({ success: true, devoluciones, ...alegra });
+    return res.status(200).json({ success: true, stockDevuelto: devolverStock, devoluciones, ...alegra });
   } catch (error) {
     console.error("❌ Error al anular factura de tienda:", error);
     return res.status(500).json({ error: "No se pudo anular el registro." });

@@ -1512,8 +1512,65 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
           return `${v.totalUnidades || 1}x ${v.item} (Talla ${talla}) ➔ ${ubi}`;
         })
       : [];
+    // 📦 Solo las ventas ya emitidas con camisetas de inventario rebajaron stock (abonos y pendientes no)
+    const tocaStock = !factura.esPendiente && (factura.ventas || []).some((v) =>
+      !v.esIngresoExtra && v.ubicacion !== "Ingreso / Abono" && !String(v.item || "").toLowerCase().includes("envio gam"));
 
-    toastHOT((t) => (
+    toastHOT((t) => {
+      const anular = async (devolver) => {
+        toastHOT.dismiss(t.id);
+        if (factura.esPendiente) {
+          if (Array.isArray(factura.ventas)) {
+            setCatalogoBase((prev) =>
+              prev.map((prod) => {
+                let mod = prod;
+                factura.ventas.forEach((v) => {
+                  const ubi = v.ubicacion || (v.items && v.items[0]?.tienda) || "Tienda";
+                  const talla = v.talla || (v.items && v.items[0]?.talla) || v.tallasTexto;
+                  if (v.productId && String(prod._id || prod.id) === String(v.productId)) {
+                    mod = ajustarDorsalesLocal(ajustarStockProductoLocal(mod, talla, ubi, Number(v.totalUnidades || 1)), v.dorsales, 1);
+                  }
+                });
+                return mod;
+              })
+            );
+          }
+          setFacturasPendientes((prev) => prev.filter((item) => item._id !== factura._id));
+          toastHOT.success("Venta pendiente eliminada.");
+          return;
+        }
+
+        try {
+          const res = await fetch(`${API_BASE}/api/tienda/${factura._id}${devolver ? "" : "?devolverStock=0"}`, { method: "DELETE" });
+          if (res.ok) {
+            if (devolver && Array.isArray(factura.ventas)) {
+              setCatalogoBase((prev) =>
+                prev.map((prod) => {
+                  let mod = prod;
+                  factura.ventas.forEach((v) => {
+                    const ubi = v.ubicacion || (v.items && v.items[0]?.tienda) || "Tienda";
+                    const talla = v.talla || (v.items && v.items[0]?.talla) || v.tallasTexto;
+                    if (v.productId && String(prod._id || prod.id) === String(v.productId)) {
+                      mod = ajustarDorsalesLocal(ajustarStockProductoLocal(mod, talla, ubi, Number(v.totalUnidades || 1)), v.dorsales, 1);
+                    }
+                  });
+                  return mod;
+                })
+              );
+            }
+            const datosDel = await res.json().catch(() => ({}));
+            toastHOT.success(
+              (datosDel.alegraAnulada ? "Factura anulada aquí y en Alegra." : "Factura anulada correctamente.") +
+              (tocaStock ? (devolver ? " Las camisetas volvieron al stock." : " El stock quedó igual.") : "")
+            );
+            if (datosDel.alegraAviso) toastHOT.error(datosDel.alegraAviso, { duration: 10000 });
+            fetchResumenTienda();
+          }
+        } catch (e) {
+          toastHOT.error("Error al anular.");
+        }
+      };
+      return (
       <div className="text-center p-2.5 text-black font-sans max-w-xs">
         <div className="flex justify-center text-amber-500 mb-1.5">
           <FaExclamationTriangle size={22} />
@@ -1538,68 +1595,31 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
           </div>
         )}
 
-        <div className="flex gap-2 justify-center">
+        {tocaStock && (
+          <p className="text-xs font-black text-black mb-2">¿Las camisetas vuelven al stock?</p>
+        )}
+        <div className="flex flex-wrap gap-2 justify-center">
           <button
-            onClick={async () => {
-              toastHOT.dismiss(t.id);
-              if (factura.esPendiente) {
-                if (Array.isArray(factura.ventas)) {
-                  setCatalogoBase((prev) =>
-                    prev.map((prod) => {
-                      let mod = prod;
-                      factura.ventas.forEach((v) => {
-                        const ubi = v.ubicacion || (v.items && v.items[0]?.tienda) || "Tienda";
-                        const talla = v.talla || (v.items && v.items[0]?.talla) || v.tallasTexto;
-                        if (v.productId && String(prod._id || prod.id) === String(v.productId)) {
-                          mod = ajustarDorsalesLocal(ajustarStockProductoLocal(mod, talla, ubi, Number(v.totalUnidades || 1)), v.dorsales, 1);
-                        }
-                      });
-                      return mod;
-                    })
-                  );
-                }
-                setFacturasPendientes((prev) => prev.filter((item) => item._id !== factura._id));
-                toastHOT.success("Venta pendiente eliminada.");
-                return;
-              }
-
-              try {
-                const res = await fetch(`${API_BASE}/api/tienda/${factura._id}`, { method: "DELETE" });
-                if (res.ok) {
-                  if (Array.isArray(factura.ventas)) {
-                    setCatalogoBase((prev) =>
-                      prev.map((prod) => {
-                        let mod = prod;
-                        factura.ventas.forEach((v) => {
-                          const ubi = v.ubicacion || (v.items && v.items[0]?.tienda) || "Tienda";
-                          const talla = v.talla || (v.items && v.items[0]?.talla) || v.tallasTexto;
-                          if (v.productId && String(prod._id || prod.id) === String(v.productId)) {
-                            mod = ajustarDorsalesLocal(ajustarStockProductoLocal(mod, talla, ubi, Number(v.totalUnidades || 1)), v.dorsales, 1);
-                          }
-                        });
-                        return mod;
-                      })
-                    );
-                  }
-                  const datosDel = await res.json().catch(() => ({}));
-                  toastHOT.success(datosDel.alegraAnulada ? "Factura anulada aquí y en Alegra." : "Factura anulada correctamente.");
-                  if (datosDel.alegraAviso) toastHOT.error(datosDel.alegraAviso, { duration: 10000 });
-                  fetchResumenTienda();
-                }
-              } catch (e) {
-                toastHOT.error("Error al anular.");
-              }
-            }}
+            onClick={() => anular(true)}
             className="bg-red-600 text-white px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-red-700 cursor-pointer"
           >
-            Sí, Anular
+            {tocaStock ? "Anular y devolver al stock" : "Sí, Anular"}
           </button>
+          {tocaStock && (
+            <button
+              onClick={() => anular(false)}
+              className="bg-zinc-900 text-white px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-zinc-700 cursor-pointer"
+            >
+              Anular sin devolver
+            </button>
+          )}
           <button onClick={() => toastHOT.dismiss(t.id)} className="bg-zinc-100 text-zinc-700 px-4 py-2 rounded-xl text-xs font-bold hover:bg-zinc-200 cursor-pointer">
             Cancelar
           </button>
         </div>
       </div>
-    ), { duration: 9000 });
+      );
+    }, { duration: tocaStock ? 20000 : 9000 });
   };
 
   const facturasFiltradas = useMemo(() => {
