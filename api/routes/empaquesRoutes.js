@@ -226,7 +226,7 @@ router.get('/sugerencias', async (req, res) => {
     const livianos = await Empaque.find({ estado: 'Abierto' }, { clienteNorm: 1, 'guia.numero': 1 }).lean();
     const ids = livianos.filter((e) => (palabras.length ? coincidenCon(e.clienteNorm) > 0 : !e.guia?.numero)).map((e) => e._id);
     const todos = ids.length
-      ? await Empaque.find({ _id: { $in: ids } }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, entregaEl: 1, apartado: 1, items: 1, 'guia.tipo': 1, 'guia.numero': 1, cambioAt: 1, createdAt: 1, empacador: 1 }).lean()
+      ? await Empaque.find({ _id: { $in: ids } }, { numero: 1, cliente: 1, clienteNorm: 1, entrega: 1, pago: 1, monto: 1, entregaEl: 1, apartado: 1, items: 1, 'guia.tipo': 1, 'guia.numero': 1, cambioAt: 1, createdAt: 1, empacador: 1 }).lean()
       : [];
     const config = await leerConfigEmpaque();
     const abiertos = todos.filter((e) => (paraGuia ? saleHoyEnEmpaque(e, config) : aceptaVentas(e, config)));

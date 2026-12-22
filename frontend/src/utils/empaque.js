@@ -2,8 +2,10 @@
 // empaqueId: null = todavía no escogió (si el cliente ya tiene empaques abiertos hay que escoger a mano, nada viene marcado);
 //            "" = empaque nuevo; id = agregar a ese. buscando = se están buscando sus empaques (no deja registrar).
 // entrega: "" = sin escoger · "mensajero" | "correos" · "tienda" (recoge) · "despues" (sin definir). La guía siempre se hace desde /guias.
+// pago: "" = sin escoger · "cancelado" (no debe) · "debe" (+ monto): solo se pregunta si recoge en tienda (pidePago).
+// esMayorista = casilla "Cliente mayorista": solo sale en la observación (no es el switch "Mayorista" que junta ventas).
 // guiaYa = el empaque escogido ya tiene guía (no se pregunta la entrega).
-export const EMPAQUE_INICIAL = { mandar: true, empaqueId: null, nota: "", mayorista: false, sinFecha: false, entregaEl: "", apartado: "", entrega: "", buscando: false, guiaYa: "", entregaYa: "" };
+export const EMPAQUE_INICIAL = { mandar: true, empaqueId: null, nota: "", mayorista: false, sinFecha: false, entregaEl: "", apartado: "", entrega: "", buscando: false, guiaYa: "", entregaYa: "", pago: "", monto: "", esMayorista: false };
 
 /** 🗓️ Mayorista SIN FECHA (no se sabe cuándo lo pide el cliente): se guarda como un día lejano, así junta ventas y
  *  sale solo en "Mayoristas" hasta que en /empaque lo manden a empacar (le ponen hoy u otro día). Igual en el backend. */
@@ -14,6 +16,9 @@ export const APARTADOS = ["Angie", "Johanna"];
 export const esApartado = (v) => Boolean(v?.mayorista && v?.apartado && v?.empaqueId === "");
 export const esSinFecha = (ymd) => ymd === SIN_FECHA;
 
+/** 💰 ¿Hay que decir si debe? Solo cuando recoge en tienda (con guía el cobro va en la guía) */
+export const pidePago = (v) => Boolean(v?.entrega === "tienda" && !v?.guiaYa && !esApartado(v));
+
 /** 🚦 Qué falta escoger en "Mandar a empaque" ('' = todo bien) */
 export function faltaEmpaque(v) {
   if (!v?.mandar) return "";
@@ -21,6 +26,8 @@ export function faltaEmpaque(v) {
   if (v.empaqueId === null || v.empaqueId === undefined) return "Escogé a qué empaque va: uno de los abiertos o “Empaque nuevo”.";
   if (esApartado(v)) return ""; // 🔖 apartado: no se pregunta la entrega
   if (!v.guiaYa && !v.entrega) return "Escogé la entrega: mensajero, Correos, recoge en tienda o sin definir.";
+  if (pidePago(v) && !v.pago) return "Recoge en tienda: escogé si debe o no debe.";
+  if (pidePago(v) && v.pago === "debe" && !(Number(v.monto) > 0)) return "Poné cuánto debe el cliente.";
   return "";
 }
 
@@ -54,6 +61,9 @@ export function empaquePayload(v, cliente) {
   // 🗓️ Mayorista al vender: sin fecha (se manda a alistar con "Empacar hoy").
   // 🔖 Apartado Angie / Johanna: sin entrega y a alistar hoy mismo (los chiquillos lo alistan de una vez)
   if (esApartado(v)) { nuevo.apartado = v.apartado; nuevo.entregaEl = ymdCR(); delete nuevo.entrega; }
+  // 💰 Recoge en tienda: si debe y cuánto (sale en la tarjeta de /empaque)
+  if (pidePago(v) && v.pago) { nuevo.pago = v.pago; nuevo.monto = v.pago === "debe" ? Number(v.monto) || 0 : 0; }
+  if (v.esMayorista) nuevo.esMayorista = true; // 🏷️ el backend lo pone en la observación
   return v.empaqueId ? { empaqueId: v.empaqueId, nuevo } : { nuevo };
 }
 

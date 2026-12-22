@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FaBoxOpen, FaPlus, FaCalendarAlt, FaMotorcycle, FaEnvelope, FaStore, FaClock } from "react-icons/fa";
 import { API_BASE } from "../authFetch";
-import { APARTADOS, EMPAQUE_INICIAL, diaBonito, esApartado, esSinFecha } from "../utils/empaque";
+import { APARTADOS, EMPAQUE_INICIAL, diaBonito, esApartado, esSinFecha, pidePago } from "../utils/empaque";
 
 const ENTREGAS = [
   { v: "mensajero", t: "Mensajero", icon: FaMotorcycle, c: "#0f2d5c" },
@@ -18,6 +18,9 @@ const ENTREGAS = [
   { v: "tienda", t: "Recoge en tienda", icon: FaStore, c: "#16a34a" },
   { v: "despues", t: "Sin definir", icon: FaClock, c: "#71717a" },
 ];
+
+/** 💰 Si la deuda se llenó con la de un empaque escogido y ya no es ese, se borra (que no le quede a otro cliente) */
+const sinDeudaAjena = (prev) => (prev.empaqueId ? { pago: "", monto: "" } : {});
 
 const ENTREGA_TXT = { mensajero: "Mensajero", correos: "Correos", tienda: "Recoge en tienda", despues: "Sin definir" };
 
@@ -40,7 +43,7 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
     const q = (cliente || "").trim();
     if (!v.mandar || q.length < 2) {
       setSugerencias([]);
-      set({ buscando: false, empaqueId: v.mandar && q.length ? "" : null, guiaYa: "" });
+      set((prev) => ({ buscando: false, empaqueId: v.mandar && q.length ? "" : null, guiaYa: "", ...sinDeudaAjena(prev) }));
       return undefined;
     }
     if (nombreLlenado.current && q === nombreLlenado.current) return undefined; // 👈 lo llenó escoger(): la lista ya está
@@ -59,11 +62,11 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
       setSugerencias(lista);
       // 🚦 Nada preseleccionado: sin empaques abiertos → nuevo; con empaques → se queda lo que escogió si sigue en la lista
       set((prev) => {
-        if (!lista.length) return { buscando: false, empaqueId: "", guiaYa: "", entregaYa: "" };
+        if (!lista.length) return { buscando: false, empaqueId: "", guiaYa: "", entregaYa: "", ...sinDeudaAjena(prev) };
         const sigue = prev.empaqueId && lista.some((e) => e._id === prev.empaqueId);
         if (sigue) return { buscando: false };
         if (prev.empaqueId === "" && elegidoAMano.current) return { buscando: false };
-        return { buscando: false, empaqueId: null, guiaYa: "", entregaYa: "" };
+        return { buscando: false, empaqueId: null, guiaYa: "", entregaYa: "", ...sinDeudaAjena(prev) };
       });
     }, 300);
     return () => { vigente = false; clearTimeout(t); };
@@ -83,13 +86,14 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
     if (!e) {
       // ↩️ Se había llenado con el nombre de otro empaque (p. ej. lo escogió por error): vuelve lo que escribió
       if (nombreEscrito.current) ponerNombre(nombreEscrito.current);
-      return set({ empaqueId: "", guiaYa: "", entregaYa: "" });
+      return set((prev) => ({ empaqueId: "", guiaYa: "", entregaYa: "", ...sinDeudaAjena(prev) }));
     }
     const guiaYa = e.guia?.numero ? `${e.guia.tipo || "Guía"} ${e.guia.numero}` : "";
     // 🚚 Si ese empaque ya dice cómo se entrega, se toma eso y no se vuelve a preguntar
     //    (también "Sin definir": no hay que escogerlo en cada venta; la guía de /guias lo define al final)
     const entregaYa = ["mensajero", "correos", "tienda"].includes(e.entrega) ? e.entrega : "despues";
-    set((prev) => ({ empaqueId: e._id, guiaYa, entregaYa, entrega: entregaYa || prev.entrega || "" }));
+    set((prev) => ({ empaqueId: e._id, guiaYa, entregaYa, entrega: entregaYa || prev.entrega || "",
+      pago: e.pago || "", monto: e.pago === "debe" && e.monto ? String(e.monto) : "" })); // 💰 lo que ya debía (se puede cambiar)
     // 👤 El nombre de la venta queda completo, como el del empaque
     ponerNombre(String(e.cliente || "").trim());
   };
@@ -210,11 +214,45 @@ export default function EmpaqueDestino({ cliente, value, onChange, permitirApaga
             )
           )}
 
+          {/* 💰 Recoge en tienda: ¿debe? y cuánto (sale en la tarjeta de /empaque) */}
+          {!v.buscando && v.empaqueId !== null && pidePago(v) && (
+            <div className="ed-entrega">
+              <span className={`md-label ${!v.pago ? "is-falta" : ""}`}>{v.pago ? "Pago" : "👉 ¿Debe algo?"}</span>
+              <div className="ed-entrega-ops" role="radiogroup" aria-label="Pago">
+                {[{ v: "cancelado", t: "No debe", c: "#16a34a" }, { v: "debe", t: "Debe", c: "#dc2626" }].map((o) => (
+                  <button key={o.v} type="button" role="radio" aria-checked={v.pago === o.v} style={{ "--c": o.c }}
+                    className={`ed-ent ${v.pago === o.v ? "is-on" : ""}`} onClick={() => set({ pago: o.v })}>
+                    {o.t}
+                  </button>
+                ))}
+              </div>
+              {v.pago === "debe" && (
+                <label className="md-field">
+                  <span className={`md-label ${!v.monto ? "is-falta" : ""}`}>¿Cuánto debe en total?</span>
+                  <div className="md-affix">
+                    <span className="md-affix-sign">₡</span>
+                    <input className="md-input is-money" type="text" inputMode="numeric" placeholder="0"
+                      value={v.monto ? Number(v.monto).toLocaleString("de-DE") : ""}
+                      onChange={(e) => set({ monto: e.target.value.replace(/\D/g, "").replace(/^0+/, "").slice(0, 8) })} />
+                  </div>
+                </label>
+              )}
+            </div>
+          )}
+
+          {/* 🏷️ Cliente mayorista: solo se anota en la observación (con "Mayorista" prendido ya sale la etiqueta) */}
+          {!(v.mayorista && v.empaqueId === "") && (
+            <label className={`ed-esmayorista ${v.esMayorista ? "is-on" : ""}`}>
+              <input type="checkbox" checked={Boolean(v.esMayorista)} onChange={(e) => set({ esMayorista: e.target.checked })} />
+              <span><b>Cliente mayorista</b><small>Solo sale en la observación; se alista normal.</small></span>
+            </label>
+          )}
+
           {/* 📝 La observación aparece en la tarjeta del empaque */}
           <label className="md-field">
             <span className="md-label">Observación</span>
             <textarea className="md-input" rows={2} maxLength={500} value={v.nota || ""} onChange={(e) => set({ nota: e.target.value })}
-              placeholder="Poné alguna nota para quien alista (ej: envolver para regalo, debe ₡5.000)" />
+              placeholder="Poné alguna nota para quien alista (ej: envolver para regalo)" />
             <small className="ed-ayuda">Sale en la tarjeta del empaque en /empaque.</small>
           </label>
         </>

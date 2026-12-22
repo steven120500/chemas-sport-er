@@ -101,7 +101,8 @@ export async function ajustarStockPorUbicacion({
 
     if (!product) return { product: null, historyId: null, dorsalesDescontados: [] };
 
-    const tallaLimpia = String(talla).replace(/^\d+x\s*/i, "").trim().toUpperCase();
+    // ⚠️ Quita la cantidad ("2x L" → "L"). El espacio es obligatorio: sin él "3XL" y "4XL" quedaban en "L" y rebajaban la talla que no era
+    const tallaLimpia = String(talla).replace(/^\d+\s*x\s+/i, "").trim().toUpperCase();
     const ubiNorm = limpiarTexto(ubicacion);
 
     let campoDB = "tienda";

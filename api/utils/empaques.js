@@ -119,6 +119,10 @@ export const APARTADOS = (process.env.EMPAQUE_APARTADOS || 'Angie,Johanna').spli
 const PAGOS = ['', 'cancelado', 'debe'];
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 
+// 🏷️ Casilla "Cliente mayorista" de la venta: solo se anota al inicio de la observación (una vez)
+const MARCA_MAYORISTA = '🏷️ MAYORISTA';
+const conMayorista = (nota = '') => (nota.includes(MARCA_MAYORISTA) ? nota : str(nota ? `${MARCA_MAYORISTA} · ${nota}` : MARCA_MAYORISTA, 500));
+
 /** Datos editables del empaque (cliente, teléfono, entrega, pago, monto, nota) limpios */
 export function datosEmpaque(body = {}) {
   const out = {};
@@ -201,11 +205,16 @@ export async function agregarVentasAEmpaque({ destino = {}, logs = [], por = '',
     // 🚚 Cómo se entrega (si todavía no tiene guía). '' = sin definir: queda así hasta que le peguen la guía
     const { entrega } = datosEmpaque({ entrega: destino.nuevo?.entrega });
     if (entrega !== undefined && !empaque.guia?.numero) empaque.entrega = entrega;
+    // 💰 Recoge en tienda: si debe y cuánto (es el total, reemplaza lo que decía)
+    const { pago, monto } = datosEmpaque({ pago: destino.nuevo?.pago, monto: destino.nuevo?.monto });
+    if (pago) { empaque.pago = pago; empaque.monto = monto || 0; }
   } else if (!empaque) {
     const datos = datosEmpaque(destino.nuevo || {});
     const cliente = datos.cliente || clienteDeVenta(nuevas[0]) || 'Cliente';
     empaque = new Empaque({ ...datos, cliente, numero: await siguienteNumeroEmpaque(), empacador: await siguienteEmpacador(), creadoPor: por, items: [] });
   }
+
+  if (destino.nuevo?.esMayorista === true) empaque.nota = conMayorista(empaque.nota);
 
   // 🔖 Apartado nuevo (Angie / Johanna): a alistar hoy; si ya pasó el cierre, el próximo día que cierra (como una venta normal)
   if (empaque.isNew && empaque.apartado && !esSinFechaYMD(empaque.entregaEl)) {

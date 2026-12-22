@@ -5101,6 +5101,7 @@ button.em-b2-check.is-on { background: #16a34a; border-color: #16a34a; color: #f
 .em-entrega { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 3px 10px; border-radius: 9999px; font-size: 11px; font-weight: 800; }
 .em-entrega.is-guia { background: #e0e7ff; color: #0f2d5c; }
 .em-entrega.is-tienda { background: #dcfce7; color: #166534; }
+.em-entrega.is-debe { background: #dc2626; color: #fff; font-size: 12px; }
 .em-entrega.is-falta { background: #fef3c7; color: #92400e; }
 
 .em-page .em-alerta { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 14px; border: 1.5px solid #fecaca; background: #fef2f2; color: #991b1b; font-size: 13px; font-weight: 700; text-align: left; }
@@ -5290,6 +5291,12 @@ button.em-b2-check.is-on { background: #16a34a; border-color: #16a34a; color: #f
 .ed-nuevo small { font-size: 11px; color: #71717a; }
 .ed-ayuda.is-falta, .md-label.is-falta { color: #dc2626; }
 /* 🚚 Entrega en la venta */
+.ed-esmayorista { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid #e4e4e7; background: #fff; cursor: pointer; }
+.ed-esmayorista.is-on { border-color: #7c3aed; background: #f5f3ff; }
+.ed-esmayorista input { accent-color: #7c3aed; width: 20px; height: 20px; flex: none; }
+.ed-esmayorista b, .ed-esmayorista small { display: block; }
+.ed-esmayorista b { font-size: 13px; }
+.ed-esmayorista small { font-size: 11px; color: #71717a; }
 .ed-entrega { display: flex; flex-direction: column; gap: 6px; }
 .ed-entrega-ops { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .md-card .ed-ent { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px; padding: 8px; border-radius: 12px; border: 1.5px solid #e4e4e7; background: #fff; color: #3f3f46; font-size: 12px; font-weight: 800; transform: none; }

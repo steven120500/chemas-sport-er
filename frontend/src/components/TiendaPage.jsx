@@ -116,7 +116,8 @@ function getAvailableSizes(p) {
 function ajustarStockProductoLocal(prod, tallaBuscada, ubicacionBuscada, deltaCantidad) {
   if (!prod) return prod;
   const copia = JSON.parse(JSON.stringify(prod));
-  const tUpper = String(tallaBuscada || "").replace(/^\d+x\s*/i, "").trim().toUpperCase();
+  // ⚠️ Quita la cantidad ("2x L" → "L"). El espacio es obligatorio: sin él "3XL" y "4XL" quedaban en "L" y rebajaban la talla que no era
+  const tUpper = String(tallaBuscada || "").replace(/^\d+\s*x\s+/i, "").trim().toUpperCase();
   const ubiNorm = limpiarTexto(ubicacionBuscada || "Tienda");
 
   let campo = "tienda";
