@@ -9,6 +9,7 @@ import {
 } from "react-icons/fa";
 import { toast as toastHOT } from "react-hot-toast";
 import ModalShell from "./ModalShell";
+import LogoLoader from "./LogoLoader";
 import { io } from "socket.io-client";
 import { getToken } from "../authFetch";
 
@@ -289,6 +290,8 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
   // 🔒 Contra el doble toque: refs (cambian al instante, sin esperar a que React vuelva a pintar)
   const ventaConfirmadaRef = useRef(false);
   const emitiendoRef = useRef(new Set());
+  // ⏳ Anulando / quitando artículo: loader con el logo (el mismo de Comisiones), tapa la página hasta que termine
+  const [anulando, setAnulando] = useState(null); // { mensaje, detalle }
 
   const [facturasEmitidas, setFacturasEmitidas] = useState([]);
   const [searchHistorialFilter, setSearchHistorialFilter] = useState("");
@@ -1434,6 +1437,7 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
             onClick={async () => {
               toastHOT.dismiss(t.id);
               const toastLoad = toastHOT.loading("Quitando artículo y actualizando...");
+              setAnulando({ mensaje: "Quitando artículo…", detalle: "Actualizando la factura y el stock. No cierres la página." });
               try {
                 const nuevasVentas = ventasActuales.filter((_, i) => i !== idxArticulo);
                 const nuevoTotal = nuevasVentas.reduce(
@@ -1486,6 +1490,8 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
                 fetchResumenTienda();
               } catch (err) {
                 toastHOT.error(err.message || "Error al quitar artículo", { id: toastLoad });
+              } finally {
+                setAnulando(null);
               }
             }}
             className="bg-red-600 text-white px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider hover:bg-red-700 cursor-pointer"
@@ -1541,6 +1547,10 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
         }
 
         try {
+          setAnulando({
+            mensaje: "Anulando venta…",
+            detalle: `${!tocaStock ? "" : devolver ? "Devolviendo las camisetas al stock. " : "El stock queda igual. "}No cierres la página.`
+          });
           const res = await fetch(`${API_BASE}/api/tienda/${factura._id}${devolver ? "" : "?devolverStock=0"}`, { method: "DELETE" });
           if (res.ok) {
             if (devolver && Array.isArray(factura.ventas)) {
@@ -1564,10 +1574,15 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
               (tocaStock ? (devolver ? " Las camisetas volvieron al stock." : " El stock quedó igual.") : "")
             );
             if (datosDel.alegraAviso) toastHOT.error(datosDel.alegraAviso, { duration: 10000 });
-            fetchResumenTienda();
+            await fetchResumenTienda();
+          } else {
+            const datosDel = await res.json().catch(() => ({}));
+            toastHOT.error(datosDel.error || "No se pudo anular la venta.");
           }
         } catch (e) {
           toastHOT.error("Error al anular.");
+        } finally {
+          setAnulando(null);
         }
       };
       return (
@@ -1658,6 +1673,7 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
 
   return (
     <div className="min-h-screen adm-page ts-page font-sans text-black relative">
+      {anulando && <LogoLoader mensaje={anulando.mensaje} detalle={anulando.detalle} />}
       <div className="ts-wrap">
 
         {/* 🔝 BARRA SUPERIOR: volver, título y controles de caja */}
