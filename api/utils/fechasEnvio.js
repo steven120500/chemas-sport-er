@@ -8,7 +8,9 @@
 //   Ej.: sábado/domingo → sale el lunes; mensajero entrega el martes.
 // - Mensajero: el cliente puede escoger el día de entrega entre los días del mensajero (martes a sábado),
 //   desde el primero posible (antes de las 3 pm → mañana) — ver diasMensajero. La guía sale con ESE día.
-// (No toma en cuenta feriados.)
+// - 🎄 Vacaciones (VACACIONES, dic-2026, pedido del dueño): esos días no se despacha (ni mensajero ni Correos)
+//   y el mensajero no entrega, salvo los de `entregaSi` (el 26-dic sí entrega; se despacha el 24).
+//   Lo que cae después sale el día de `vuelta` y el checkout avisa (avisoVacaciones).
 
 export const HORA_CORTE = 15; // 3 pm
 
@@ -24,9 +26,18 @@ const diaCR = (d = new Date()) => {
   return { dia: new Date(Date.UTC(+p.year, +p.month - 1, +p.day, 12)), hora: +p.hour };
 };
 
-const esHabil = (d) => d.getUTCDay() >= 1 && d.getUTCDay() <= 5;
 const masDias = (d, n) => new Date(d.getTime() + n * DIA_MS);
 const ymd = (d) => d.toISOString().slice(0, 10);
+
+// 🎄 Días que no se trabaja (YYYY-MM-DD, inclusive). `vuelta` = día que volvemos (se alista lo que entró en vacaciones).
+// `entregaSi` = días dentro de las vacaciones en que el mensajero igual entrega.
+export const VACACIONES = [
+  { desde: '2026-12-25', hasta: '2027-01-03', vuelta: '2027-01-04', entregaSi: ['2026-12-26'] },
+];
+const vacacionDe = (d) => { const v = ymd(d); return VACACIONES.find((x) => v >= x.desde && v <= x.hasta) || null; };
+const sinEntrega = (d) => { const x = vacacionDe(d); return Boolean(x) && !(x.entregaSi || []).includes(ymd(d)); };
+
+const esHabil = (d) => d.getUTCDay() >= 1 && d.getUTCDay() <= 5 && !vacacionDe(d);
 
 /** Texto "lunes 23 de noviembre" */
 export const fechaLarga = (d) => {
@@ -48,6 +59,8 @@ export const cuandoTexto = (d, desde = new Date()) => {
  * @param {'mensajero'|'correos'|'retiro'} tipo
  * @returns {null | { despacho: Date, entrega: Date|null, despachoYMD: string, entregaYMD: string }}
  */
+const esDiaMensajero = (d) => d.getUTCDay() >= 2 && d.getUTCDay() <= 6 && !sinEntrega(d); // martes a sábado (sin vacaciones)
+
 export function planEnvio(tipo, fecha = new Date()) {
   if (tipo !== 'mensajero' && tipo !== 'correos') return null;
   const { dia, hora } = diaCR(fecha);
@@ -56,12 +69,16 @@ export function planEnvio(tipo, fecha = new Date()) {
     despacho = masDias(despacho, 1);
     while (!esHabil(despacho)) despacho = masDias(despacho, 1);
   }
-  const entrega = tipo === 'mensajero' ? masDias(despacho, 1) : null; // lun→mar … vie→sáb
+  // 🛵 El mensajero entrega el siguiente día suyo (lun→mar … vie→sáb; 24-dic → 26-dic por el feriado)
+  let entrega = null;
+  if (tipo === 'mensajero') {
+    entrega = masDias(despacho, 1);
+    while (!esDiaMensajero(entrega)) entrega = masDias(entrega, 1);
+  }
   return { despacho, entrega, despachoYMD: ymd(despacho), entregaYMD: entrega ? ymd(entrega) : '' };
 }
 
 export const DIAS_MENSAJERO_A_ESCOGER = 6;
-const esDiaMensajero = (d) => d.getUTCDay() >= 2 && d.getUTCDay() <= 6; // martes a sábado
 const deYMD = (v) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ''));
   return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)) : null;
@@ -86,7 +103,9 @@ export function planConEntrega(tipo, fecha = new Date(), entregaYMD = '') {
   const plan = planEnvio(tipo, fecha);
   const elegido = tipo === 'mensajero' ? deYMD(entregaYMD) : null;
   if (!plan || !elegido) return plan;
-  const despacho = masDias(elegido, -1); // mar→lun … sáb→vie
+  // Se despacha el día hábil anterior (mar→lun … sáb→vie; 26-dic → 24-dic por el feriado)
+  let despacho = masDias(elegido, -1);
+  while (!esHabil(despacho)) despacho = masDias(despacho, -1);
   return { despacho, entrega: elegido, despachoYMD: ymd(despacho), entregaYMD: ymd(elegido) };
 }
 
@@ -99,4 +118,18 @@ export function textoEnvio(tipo, fecha = new Date(), desde = fecha, entregaYMD =
     return `Lo despachamos ${cuando(plan.despacho)} y nuestro mensajero te lo entrega ${cuando(plan.entrega)}.`;
   }
   return `Lo entregamos a Correos de Costa Rica ${cuando(plan.despacho)}; de ahí tarda de 2 a 4 días hábiles.`;
+}
+
+/**
+ * 🎄 Aviso para el cliente si su pedido cae en vacaciones: "se alista el lunes 4 de enero…".
+ * '' si no aplica. `tipo` 'retiro' también (se alista el día que volvemos).
+ */
+export function avisoVacaciones(tipo, fecha = new Date(), entregaYMD = '') {
+  const plan = planConEntrega(tipo === 'retiro' ? 'correos' : tipo, fecha, entregaYMD);
+  if (!plan) return '';
+  const hoy = ymd(diaCR(fecha).dia);
+  const v = VACACIONES.find((x) => hoy <= x.hasta && plan.despachoYMD >= x.vuelta);
+  if (!v) return '';
+  const vuelta = deYMD(v.vuelta);
+  return `Estamos de vacaciones: este pedido se alista el ${fechaLarga(vuelta)}, cuando volvemos a trabajar.`;
 }

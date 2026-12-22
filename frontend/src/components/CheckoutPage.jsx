@@ -10,7 +10,7 @@ import { toast as toastHOT } from "react-hot-toast";
 import UBICACIONES from "../utils/crUbicaciones.json"; // 🗺️ provincias → cantones → distritos (catálogo oficial)
 import { hayMensajero, COSTO_MENSAJERO } from "../utils/coberturaMensajero";
 import { DIRECCION_TIENDA, ZONA_TIENDA, WAZE_TIENDA, MAPS_TIENDA } from "../utils/tiendaFisica"; // 🏪 retiro en tienda
-import { planEnvio, cuandoTexto, diasMensajero, fechaLarga } from "../utils/fechasEnvio"; // 📦 cuándo sale / cuándo llega
+import { planEnvio, cuandoTexto, diasMensajero, fechaLarga, avisoVacaciones } from "../utils/fechasEnvio"; // 📦 cuándo sale / cuándo llega
 import { ApartadoAviso } from "./ApartadoReloj";
 
 // 💳 Checkout (MAQUETA). ⚠️ Estilos en index.css (sección "CHECKOUT", clases co-*).
@@ -213,6 +213,8 @@ export default function CheckoutPage({ products = [] }) {
   const diasMsj = diasMensajero();
   const diaElegido = diasMsj.find((d) => d.ymd === diaEntrega) || diasMsj[0];
   const esDomicilio = entrega === "mensajero" || entrega === "correos";
+  // 🎄 Si el pedido cae en vacaciones: "se alista el lunes 4 de enero, cuando volvemos a trabajar"
+  const avisoVac = entrega ? avisoVacaciones(entrega, new Date(), entrega === "mensajero" ? diaElegido?.ymd : "") : "";
   const envio = entrega === "mensajero" ? COSTO_MENSAJERO : entrega === "correos" ? COSTO_ENVIO_CORREOS : 0;
   const cantonesDe = UBICACIONES.find((p) => p.n === form.provincia)?.c || [];
   const distritosDe = cantonesDe.find((c) => c.n === form.canton)?.d || [];
@@ -598,6 +600,14 @@ export default function CheckoutPage({ products = [] }) {
                     </motion.div>
                   )}
                 </AnimatePresence>
+
+                {/* 🎄 Aviso de vacaciones (cualquier entrega) */}
+                {avisoVac && (
+                  <div className="co-vacaciones" role="status">
+                    <span aria-hidden="true">🎄</span>
+                    <p>{avisoVac}</p>
+                  </div>
+                )}
 
                 {/* Señas: solo si va a domicilio */}
                 <AnimatePresence initial={false}>

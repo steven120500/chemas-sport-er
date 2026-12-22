@@ -5510,3 +5510,21 @@ button.nf-prod:hover { background: #f4f4f5; color: #000; border-color: #000; tra
 /* ⏳ Ruedita del buscador de /empaque (no tapa nada) */
 .em-search-cargando { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 11px; font-weight: 800; color: #71717a; white-space: nowrap; }
 .em-search-cargando svg { width: 12px; height: 12px; position: static !important; }
+
+/* 🎄 Checkout: aviso de vacaciones (el pedido se alista cuando volvemos) */
+.co-vacaciones {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid #f5c400;
+  border-radius: 12px;
+  background: #fff8db;
+  color: #5c4500;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.co-vacaciones span { font-size: 18px; line-height: 1; }
+.co-vacaciones p { margin: 0; }
