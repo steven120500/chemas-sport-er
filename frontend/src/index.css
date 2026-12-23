@@ -5411,6 +5411,58 @@ button.em-b2-check.is-on { background: #16a34a; border-color: #16a34a; color: #f
   .gp-tabla .gp-acciones button:first-child, .gp-tabla .gp-acc-correos button:first-child { flex-grow: 2; }
 }
 
+/* 🖥️ /guias (Mensajero) en compu: columnas con ancho fijo. Antes un teléfono largo se comía el espacio y los Detalles
+   quedaban apretados debajo de Acciones. Lo que sobra es para Detalles (señas del cliente). */
+@media (min-width: 1280px) {
+  .gp-tabla:not(.is-correos) { table-layout: fixed; }
+  .gp-tabla:not(.is-correos) th { vertical-align: bottom !important; }
+  .gp-tabla:not(.is-correos) th:nth-child(1) { width: 152px; }
+  .gp-tabla:not(.is-correos) th:nth-child(2) { width: 150px; }
+  .gp-tabla:not(.is-correos) th:nth-child(3) { width: 140px; }
+  .gp-tabla:not(.is-correos) th:nth-child(4) { width: 122px; }
+  .gp-tabla:not(.is-correos) th:nth-child(5) { width: 156px; }
+  .gp-tabla:not(.is-correos) th:nth-child(7) { width: 216px; }
+}
+/* 💻 Compu angosta o tablet: no caben 7 columnas → datos arriba, y abajo Detalles con las Acciones a la par */
+@media (min-width: 768px) and (max-width: 1279px) {
+  .gp-tabla:not(.is-correos), .gp-tabla:not(.is-correos) tbody { display: block; }
+  .gp-tabla:not(.is-correos) thead { display: none; }
+  .gp-tabla:not(.is-correos) tbody tr {
+    display: grid; grid-template-columns: 1.1fr 1.2fr 1.1fr 1fr 1.2fr; gap: 12px 14px; align-items: start; padding: 16px 0;
+    grid-template-areas: "guia nombre destino tel debe" "detalles detalles detalles acc acc";
+  }
+  .gp-tabla:not(.is-correos) td { display: block; min-width: 0; padding: 0; }
+  .gp-tabla:not(.is-correos) .gp-c-guia { grid-area: guia; }
+  .gp-tabla:not(.is-correos) .gp-c-nombre { grid-area: nombre; }
+  .gp-tabla:not(.is-correos) .gp-c-destino { grid-area: destino; }
+  .gp-tabla:not(.is-correos) .gp-c-tel { grid-area: tel; }
+  .gp-tabla:not(.is-correos) .gp-c-debe { grid-area: debe; }
+  .gp-tabla:not(.is-correos) .gp-c-detalles { grid-area: detalles; }
+  .gp-tabla:not(.is-correos) td.gp-acciones { grid-area: acc; position: static; align-self: center; }
+}
+@media (min-width: 768px) {
+  .gp-tabla:not(.is-correos) .gp-c-debe select, .gp-tabla:not(.is-correos) .gp-c-debe input { display: block; width: 100%; }
+  .gp-tabla:not(.is-correos) .gp-c-detalles .group > .flex:has(textarea) { width: 100%; }
+  .gp-tabla:not(.is-correos) .gp-c-detalles .group textarea { width: 100%; min-height: 84px; }
+  .gp-tabla:not(.is-correos) td { vertical-align: top; overflow-wrap: anywhere; }
+  .gp-tabla:not(.is-correos) .gp-acciones { vertical-align: middle; box-shadow: none; }
+  .gp-tabla:not(.is-correos) .gp-c-tel { white-space: normal; }
+  .gp-tabla:not(.is-correos) td input, .gp-tabla:not(.is-correos) td select, .gp-tabla:not(.is-correos) td textarea { max-width: 100%; min-width: 0; }
+  .gp-tabla:not(.is-correos) td:not(.gp-acciones) .flex { flex-wrap: wrap; }
+  .gp-tabla:not(.is-correos) td .group, .gp-tabla:not(.is-correos) td [class*="group/"] { flex-wrap: nowrap !important; }
+  .gp-tabla:not(.is-correos) td .group:has(input, select, textarea), .gp-tabla:not(.is-correos) td [class*="group/"]:has(input, select, textarea) { flex-wrap: wrap !important; }
+  .gp-tabla:not(.is-correos) .gp-c-detalles .group span { font-size: 11px; line-height: 1.45; }
+  .gp-tabla:not(.is-correos) .gp-c-detalles .group svg { flex: none; }
+  /* ✏️ Lápices chiquitos y claros (antes heredaban el botón negro ancho) */
+  .gp-tabla:not(.is-correos) td button[title^="Editar"] { flex: none; width: 24px; height: 24px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 9999px; background: #f4f4f5; border: 1px solid #e4e4e7; color: #3f3f46; }
+  .gp-tabla:not(.is-correos) tr.gp-ajena td button[title^="Editar"] { display: none; }
+  .gp-tabla:not(.is-correos) td button[title^="Editar"]:hover { background: #111; border-color: #111; color: #fff; }
+  .gp-tabla:not(.is-correos) .gp-c-detalles [class*="group/"] button[title^="Editar"], .gp-tabla:not(.is-correos) .gp-c-detalles .rounded-md > button[title^="Editar"] { width: 20px; height: 20px; background: #fff; }
+  .gp-tabla:not(.is-correos) .gp-c-detalles .rounded-md > button[title^="Editar"]:hover { background: #111; }
+  .gp-tabla:not(.is-correos) td:not(.gp-acciones) button:not([title]) { flex: none; min-width: 28px; min-height: 28px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; }
+  .gp-tabla:not(.is-correos) td button.bg-zinc-200 { color: #000; }
+}
+
 /* ✏️ EMPAQUE solo para ver (no es Ulises/Johan/Jairo/Dylan/súper): los botones de cambiar quedan quietos */
 .em-page .em-tick:disabled, .em-page .em-asignar-btn:disabled, .em-page .em-b2-check:disabled, .em-page .em-mayorista:disabled { cursor: default; transform: none; opacity: .85; }
 .em-page .em-asignar-btn:disabled:not(.is-on) { opacity: .5; }
