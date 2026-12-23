@@ -815,6 +815,23 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
     setCarritoVentas((prev) => prev.filter((item) => item.uid !== uid));
   };
 
+  // 🗑️ Quitar lo que sale en la Cuenta, agregado o todavía armándose. Los datos del cliente y el pago no se tocan.
+  const quitarDeCuenta = (uid) => {
+    if (carritoVentas.length > 0) { eliminarItemCarrito(uid); return; }
+    if (modoIngresoProducto === "extra") {
+      setDetalleExtraCustom("");
+      setMontoExtraCustom("");
+      setCantidadExtraCustom(1);
+      setTallaExtraCustom("U");
+      return;
+    }
+    setProductoSeleccionado(null);
+    setTallaSeleccionada("");
+    setCantidadVenta(1);
+    setDorsalesVenta([]);
+    setPrecioUnitarioInput("");
+  };
+
   const cambiarPrecioItemCarrito = (uid, nuevoPrecio) => {
     setCarritoVentas((prev) =>
       prev.map((item) => (item.uid === uid ? { ...item, precioUnitarioCustom: Number(nuevoPrecio) || 0 } : item))
@@ -2090,20 +2107,20 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
                       </small>
                       {textoDorsales(item.dorsales) && <small className="is-blue">👕 {textoDorsales(item.dorsales)}</small>}
                     </div>
-                    {cuentaEsPreview ? (
-                      <span className="ts-item-precio">{fmtCRC((Number(item.precioUnitarioCustom) || 0) * (Number(item.totalUnidades) || 1))}</span>
-                    ) : (
-                      <div className="ts-item-actions">
+                    <div className="ts-item-actions">
+                      {cuentaEsPreview ? (
+                        <span className="ts-item-precio">{fmtCRC((Number(item.precioUnitarioCustom) || 0) * (Number(item.totalUnidades) || 1))}</span>
+                      ) : (
                         <div className="ts-money is-sm" title="Precio c/u">
                           <span>₡</span>
                           <input type="number" value={item.precioUnitarioCustom} onChange={(e) => cambiarPrecioItemCarrito(item.uid, e.target.value)} />
                         </div>
-                        {/* 👈 Cualquiera puede quitar antes de emitir: todavía no se tocó el stock */}
-                        <button type="button" onClick={() => eliminarItemCarrito(item.uid)} className="ts-del" title="Quitar de la cuenta">
-                          <FaTrash size={12} />
-                        </button>
-                      </div>
-                    )}
+                      )}
+                      {/* 👈 Cualquiera puede quitar antes de emitir: todavía no se tocó el stock */}
+                      <button type="button" onClick={() => quitarDeCuenta(item.uid)} className="ts-del" title="Quitar de la cuenta" aria-label={`Quitar ${item.item}`}>
+                        <FaTrash size={12} />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -2656,6 +2673,20 @@ export default function TiendaPage({ isSuperUser = false, user = null }) {
                         </small>
                       </div>
                       <span className="tr-item-precio">{fmt(unit * cant)}</span>
+                      {/* 🗑️ El cliente se arrepintió a última hora: se quita aquí mismo; si era lo único, se cierra el resumen */}
+                      <button
+                        type="button"
+                        className="ts-del shrink-0"
+                        title="Quitar de la venta"
+                        aria-label={`Quitar ${it.item}`}
+                        onClick={() => {
+                          if (ventaConfirmadaRef.current) return;
+                          if (listaFinalParaCobrar.length <= 1) setResumenVentaAbierto(false);
+                          quitarDeCuenta(it.uid);
+                        }}
+                      >
+                        <FaTrash size={12} />
+                      </button>
                     </li>
                   );
                 })}
