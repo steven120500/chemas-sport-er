@@ -96,7 +96,7 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
     canton: cantonIni,
     distrito: esOrden && provIni ? delCatalogo(cantonesIni.find((x) => x.n === cantonIni)?.d || [], ent.distrito) : "",
     debe: saldo > 0 ? "Sí" : "No", monto: saldo > 0 ? String(saldo) : "",
-    meterRaspa: esOrden ? "Sí" : "No", // 🎟️ ventas web: siempre se mete raspa
+    meterRaspa: esOrden ? "Sí" : "", // 🎟️ ventas web: siempre se mete raspa; en los demás hay que escogerlo
     // 🎟️ Si el pedido usó raspa, el mensajero la tiene que recoger para que valga el precio
     comentarioSelect: recogerRaspa || comentarioOrden ? "Otro comentario..." : "Sin comentario",
     comentarioCustom: recogerRaspa || comentarioOrden,
@@ -176,6 +176,7 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
     const sinMsj = lugarSinMensajero(m.provincia, m.canton, m.distrito);
     if (sinMsj) throw new Error(mensajeSinMensajero(sinMsj));
     const monto = Number(soloDigitos(m.monto, 9)) || 0;
+    if (!m.meterRaspa) throw new Error("Escogé si lleva raspa o no.");
     if (m.debe === "Sí" && monto <= 0) throw new Error("Poné el monto que debe el cliente.");
     if (m.comentarioSelect === "Otro comentario..." && !m.comentarioCustom.trim()) throw new Error("Escribí el comentario.");
     const comentario = m.comentarioSelect === "Otro comentario..." ? m.comentarioCustom.trim() : m.comentarioSelect;
@@ -452,8 +453,9 @@ export default function GuiaPedidoModal({ pedido, orden, empaque, onClose, onDon
                 </label>
               )}
               <label className="md-field">
-                <span className="md-label">Raspa</span>
+                <span className="md-label">Raspa *</span>
                 <select className="md-input" value={msj.meterRaspa} onChange={setM("meterRaspa")}>
+                  <option value="" disabled>Seleccioná…</option>
                   <option value="No">No</option>
                   <option value="Sí">Sí</option>
                 </select>

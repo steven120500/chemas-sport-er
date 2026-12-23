@@ -8,6 +8,7 @@ import Empaque, { siguienteNumeroEmpaque } from '../models/Empaque.js';
 import Product from '../models/Product.js';
 import EmpaqueGuiaPdf from '../models/EmpaqueGuiaPdf.js';
 import { ADMIN_ROOM } from './realtime.js';
+import { anotarGuiasUsadas, soltarGuia } from './guiaAsignada.js';
 import { cierreDesde, empacadoresEmpaque, leerConfigEmpaque, ymdMas } from '../models/EmpaqueConfig.js';
 import { Contador } from '../models/Pedido.js';
 
@@ -261,6 +262,7 @@ export async function marcarVentaAnulada(historyId, por = '', io) {
       if (!n) continue;
       if (empaqueVacio(e)) {
         await Empaque.deleteOne({ _id: e._id });
+        await soltarGuia(e.guia, e._id);
         emitirEmpaqueEliminado(io, e._id);
         continue;
       }
@@ -319,6 +321,7 @@ export async function sincronizarGuiaEnEmpaques(guia, por = '', io) {
 export async function limpiarEmpaques(io) {
   await entregarMayoristasListos(io, null, { forzar: true });
   const limite = new Date(Date.now() - RETENCION_DIAS * 86400000);
+  await anotarGuiasUsadas({ estado: 'Entregado', 'entregado.at': { $lt: limite } }); // 🔒 sus guías no se pueden reutilizar
   const r = await Empaque.deleteMany({ estado: 'Entregado', 'entregado.at': { $lt: limite } });
   if (r.deletedCount) console.log(`📦 Empaques entregados borrados (más de ${RETENCION_DIAS} días): ${r.deletedCount}`);
 
@@ -335,6 +338,7 @@ export async function limpiarEmpaques(io) {
     return ultimo < limite.getTime();
   }).map((e) => e._id);
   if (terminados.length) {
+    await anotarGuiasUsadas({ _id: { $in: terminados } });
     const r2 = await Empaque.deleteMany({ _id: { $in: terminados } });
     console.log(`📦 Empaques terminados borrados (todo alistado, más de ${RETENCION_DIAS} días): ${r2.deletedCount}`);
   }

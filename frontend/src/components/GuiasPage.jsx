@@ -103,12 +103,12 @@ export default function GuiasPage() {
     canton: "",
     distrito: "",
     telefono: "",
-    debe: "No",
+    debe: "",
     monto: "",
-    meterRaspa: "No",
-    esMayorista: "No",
+    meterRaspa: "",
+    esMayorista: "",
     nombreMayorista: "",
-    esCambio: "No",
+    esCambio: "",
     detalleCambio: "",
     comentarioSelect: "Sin comentario",
     comentarioCustom: "",
@@ -193,6 +193,18 @@ export default function GuiasPage() {
     const sinMsj = lugarSinMensajero(form.provincia, form.canton, form.distrito);
     if (sinMsj) {
       toastHOT.error(mensajeSinMensajero(sinMsj));
+      return;
+    }
+
+    // ✋ Nada viene marcado en "No": hay que escogerlo en cada guía
+    const sinEscoger = [
+      !form.debe && "si debe",
+      !form.meterRaspa && "si lleva raspa",
+      !form.esMayorista && "si lo envía un mayorista",
+      !form.esCambio && "si es cambio",
+    ].filter(Boolean);
+    if (sinEscoger.length) {
+      toastHOT.error(`Falta escoger: ${sinEscoger.join(", ")}.`);
       return;
     }
 
@@ -290,12 +302,12 @@ export default function GuiasPage() {
         canton: "",
         distrito: "",
         telefono: "",
-        debe: "No",
+        debe: "",
         monto: "",
-        meterRaspa: "No",
-        esMayorista: "No",
+        meterRaspa: "",
+        esMayorista: "",
         nombreMayorista: "",
-        esCambio: "No",
+        esCambio: "",
         detalleCambio: "",
         comentarioSelect: "Sin comentario",
         comentarioCustom: "",
@@ -818,14 +830,16 @@ export default function GuiasPage() {
 
                 <div>
                   <label className="block text-[11px] font-black text-zinc-700 uppercase tracking-wider mb-1.5">
-                    ¿Debe?
+                    ¿Debe? *
                   </label>
                   <select
                     name="debe"
                     value={form.debe}
                     onChange={handleChange}
+                    required
                     className="w-full px-4 py-3.5 bg-zinc-50 border border-zinc-200 rounded-2xl text-xs sm:text-sm font-bold text-black outline-none focus:bg-white focus:border-black transition-all cursor-pointer"
                   >
+                    <option value="" disabled>Seleccioná…</option>
                     <option value="No">No</option>
                     <option value="Sí">Sí</option>
                   </select>
@@ -863,8 +877,10 @@ export default function GuiasPage() {
                     name="meterRaspa"
                     value={form.meterRaspa}
                     onChange={handleChange}
+                    required
                     className="w-full px-4 py-3.5 bg-zinc-50 border border-zinc-200 rounded-2xl text-xs sm:text-sm font-bold text-black outline-none focus:bg-white focus:border-black transition-all cursor-pointer"
                   >
+                    <option value="" disabled>Seleccioná…</option>
                     <option value="No">No</option>
                     <option value="Sí">Sí</option>
                   </select>
@@ -872,14 +888,16 @@ export default function GuiasPage() {
 
                 <div>
                   <label className="block text-[11px] font-black text-zinc-700 uppercase tracking-wider mb-1.5">
-                    ¿Este paquete lo envía un mayorista?
+                    ¿Este paquete lo envía un mayorista? *
                   </label>
                   <select
                     name="esMayorista"
                     value={form.esMayorista}
                     onChange={handleChange}
+                    required
                     className="w-full px-4 py-3.5 bg-zinc-50 border border-zinc-200 rounded-2xl text-xs sm:text-sm font-bold text-black outline-none focus:bg-white focus:border-black transition-all cursor-pointer"
                   >
+                    <option value="" disabled>Seleccioná…</option>
                     <option value="No">No</option>
                     <option value="Sí">Sí</option>
                   </select>
@@ -911,14 +929,16 @@ export default function GuiasPage() {
                 {/* 🔄 ¿ES CAMBIO? → renglón para escribir qué devuelve el cliente */}
                 <div>
                   <label className="block text-[11px] font-black text-zinc-700 uppercase tracking-wider mb-1.5">
-                    ¿Es cambio?
+                    ¿Es cambio? *
                   </label>
                   <select
                     name="esCambio"
                     value={form.esCambio}
                     onChange={handleChange}
+                    required
                     className="w-full px-4 py-3.5 bg-zinc-50 border border-zinc-200 rounded-2xl text-xs sm:text-sm font-bold text-black outline-none focus:bg-white focus:border-black transition-all cursor-pointer"
                   >
+                    <option value="" disabled>Seleccioná…</option>
                     <option value="No">No</option>
                     <option value="Sí">Sí</option>
                   </select>

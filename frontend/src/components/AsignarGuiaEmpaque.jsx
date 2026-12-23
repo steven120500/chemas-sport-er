@@ -14,6 +14,18 @@ export default function AsignarGuiaEmpaque({ guia, onClose }) {
   const [lista, setLista] = useState([]);
   const [buscando, setBuscando] = useState(true);
   const [guardando, setGuardando] = useState("");
+  const [asignada, setAsignada] = useState(null); // 🔒 { empaque, cliente } si la guía ya está en un empaque
+
+  // 🔒 Una guía ya asignada no se vuelve a asignar (el servidor también lo revisa al guardar)
+  useEffect(() => {
+    let vigente = true;
+    const params = new URLSearchParams({ tipo: guia?.tipo || "", numero: guia?.numero || "" });
+    fetch(`${API_BASE}/api/empaques/guia-asignada?${params}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (vigente) setAsignada(d?.asignada || null); })
+      .catch(() => {});
+    return () => { vigente = false; };
+  }, [guia?.tipo, guia?.numero]);
 
   useEffect(() => {
     let vigente = true;
@@ -55,7 +67,14 @@ export default function AsignarGuiaEmpaque({ guia, onClose }) {
   return (
     <ModalShell size="sm" onClose={onClose} icon={FaBoxOpen} eyebrow={`Guía ${guia?.tipo} · ${guia?.numero}`} title="Pegar a un empaque"
       subtitle="Escogé el empaque de /empaque al que va esta guía.">
-      {(close) => (
+      {(close) => asignada ? (
+        <div className="ed-buscando">
+          <span>
+            🔒 Esta guía ya se asignó al empaque <b>#{asignada.empaque}{asignada.cliente ? ` · ${asignada.cliente}` : ""}</b> y no se puede volver a usar.
+            Si se pegó por error y el empaque sigue en /empaque, quitala con la ✕ de la tarjeta.
+          </span>
+        </div>
+      ) : (
         <>
           <label className="md-field">
             <span className="md-label">Cliente</span>

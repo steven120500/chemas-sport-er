@@ -13,6 +13,7 @@ import EmpaqueConfig, { cierreAntes, corteDeDia, empacadoresEmpaque, horaValida,
 import { ADMIN_ROOM } from '../utils/realtime.js';
 import { requireAuth, requireSuper } from '../middleware/auth.js';
 import { alistadoEmpaqueAOrden } from '../utils/empaqueWeb.js';
+import { asignarGuia, guiaAsignadaA, soltarGuia } from '../utils/guiaAsignada.js';
 import { esMismaImpresion, rebajarEnOpciones, rebajarEnHermanos } from '../utils/dorsales.js';
 import {
   itemsDeVenta, siguienteEmpacador, aceptaVentas, entregarMayoristasListos, hayQueSacar, porSacar, empaqueVacio, agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
@@ -208,6 +209,17 @@ function saleHoyEnEmpaque(e, config) {
   const desde = corteDeDia(diaAnterior, horaAyer);
   return items.some((i) => porSacar(i) || (new Date(i.agregadoAt || 0) >= desde && !alistadaAntes(i)));
 }
+
+// 🔒 ¿Esta guía ya está asignada a un empaque? ?tipo=Mensajero|Correos&numero= → { asignada: null | { empaque, cliente, empaqueId } }
+router.get('/guia-asignada', async (req, res) => {
+  try {
+    const numero = String(req.query.numero || '').trim();
+    const tipo = String(req.query.tipo || '');
+    res.json({ asignada: numero && tipo ? await guiaAsignadaA(tipo, numero) : null });
+  } catch (err) {
+    enviarError(res, err, 'Error al revisar la guía');
+  }
+});
 
 router.get('/sugerencias', async (req, res) => {
   try {
@@ -415,6 +427,7 @@ router.put('/:id/entrega', async (req, res) => {
     if (entrega === null) return res.status(400).json({ error: 'Entrega no válida.' });
     const TXT = { '': 'Sin definir', mensajero: 'Mensajero', correos: 'Correos', tienda: 'Recoge en tienda' };
     const antes = e.entrega || '';
+    let quitada = null; // 🔓 guía que se quita por el cambio
     e.entrega = entrega;
     if (e.guia?.numero) {
       const tipoGuia = String(e.guia.tipo || '').toLowerCase();
@@ -423,12 +436,16 @@ router.put('/:id/entrega', async (req, res) => {
       } else if (entrega && tipoGuia !== entrega) { // '' (sin definir) no quita la guía
         const pdfId = e.guia.pdf?.id;
         evento(e, `Quitó la guía ${e.guia.numero} (cambió la entrega)`, req.user.name);
+        quitada = { tipo: e.guia.tipo, numero: e.guia.numero, pdf: pdfId ? { id: pdfId } : undefined };
         e.guia = undefined;
         if (pdfId) await EmpaqueGuiaPdf.deleteOne({ _id: pdfId }).catch(() => {});
       }
     }
     evento(e, `Cambió la entrega: ${TXT[antes]} → ${TXT[entrega]}`, req.user.name);
-    await guardarYResponder(req, res, e);
+    await e.save();
+    await soltarGuia(quitada, e._id);
+    emitirEmpaque(req.app.get('io'), e);
+    res.json(conResumen(e));
   } catch (err) {
     enviarError(res, err, 'Error al cambiar la entrega');
   }
@@ -596,6 +613,7 @@ router.post('/:id/quitada', requireEmpaque, async (req, res) => {
     // 🗑️ Era lo último: el empaque ya no tiene nada que mandar
     if (empaqueVacio(e)) {
       await Empaque.deleteOne({ _id: e._id });
+      await soltarGuia(e.guia, e._id);
       emitirEmpaqueEliminado(req.app.get('io'), e._id);
       return res.json({ _id: String(e._id), estado: 'Eliminado' });
     }
@@ -639,6 +657,7 @@ router.delete('/:id/items/:itemId', requireEmpaque, async (req, res) => {
    { tipo: Mensajero|Correos, numero, datos? } — la guía se genera con los mismos endpoints de /guias
    (GuiaPedidoModal) y aquí solo se anota. Se guarda cuántas camisetas había para avisar si después cambia. */
 router.put('/:id/guia', async (req, res) => {
+  let apartada = null; // 🔒 si algo falla después de apartarla, se suelta
   try {
     const e = await cargar(req, res);
     if (!e) return;
@@ -647,13 +666,21 @@ router.put('/:id/guia', async (req, res) => {
     if (!numero || !tipo) return res.status(400).json({ error: 'Falta el número o el tipo de guía.' });
     const datos = req.body?.datos && typeof req.body.datos === 'object' ? req.body.datos : undefined;
     const camisetas = e.items.filter((i) => !i.anulada?.at).length;
+    // 🔒 Una guía ya asignada a otro empaque no se vuelve a asignar (409)
+    if (await asignarGuia(tipo, numero, e, req.user.name)) apartada = { guia: { tipo, numero }, id: e._id };
+    const anterior = e.guia?.numero ? { tipo: e.guia.tipo, numero: e.guia.numero, pdf: e.guia.pdf?.id ? { id: e.guia.pdf.id } : undefined } : null;
     e.guia = { tipo, numero, datos, at: new Date(), por: req.user.name, camisetas };
     e.entrega = tipo === 'Correos' ? 'correos' : 'mensajero'; // 🚚 la guía define la entrega (sin definir → Correos o Mensajero)
     // Ya quedó todo en la guía: las "nuevas" dejan de serlo
     e.items.forEach((i) => { i.nueva = false; });
     evento(e, `Guía ${tipo} ${numero} (${camisetas} ${camisetas === 1 ? 'camiseta' : 'camisetas'})`, req.user.name);
-    await guardarYResponder(req, res, e);
+    await e.save();
+    apartada = null;
+    if (anterior && (anterior.tipo !== tipo || anterior.numero !== numero)) await soltarGuia(anterior, e._id); // la que se reemplazó queda libre
+    emitirEmpaque(req.app.get('io'), e);
+    res.json(conResumen(e));
   } catch (err) {
+    if (apartada) await soltarGuia(apartada.guia, apartada.id);
     enviarError(res, err, 'Error al guardar la guía');
   }
 });
@@ -681,9 +708,13 @@ router.delete('/:id/guia', async (req, res) => {
     if (!req.user.isSuperUser && !esDueno) return res.status(403).json({ error: `Solo ${e.creadoPor || 'quien mandó este empaque'} o el súper usuario pueden quitar esta guía.` });
     if (e.guia?.numero) evento(e, `Quitó la guía ${e.guia.tipo || ''} ${e.guia.numero} del empaque`.replace(/\s+/g, ' '), req.user.name);
     const pdfId = e.guia?.pdf?.id;
+    const quitada = e.guia?.numero ? { tipo: e.guia.tipo, numero: e.guia.numero, pdf: pdfId ? { id: pdfId } : undefined } : null;
     e.guia = undefined;
     if (pdfId) await EmpaqueGuiaPdf.deleteOne({ _id: pdfId }).catch(() => {});
-    await guardarYResponder(req, res, e);
+    await e.save();
+    await soltarGuia(quitada, e._id); // 🔓 se puede asignar al empaque correcto
+    emitirEmpaque(req.app.get('io'), e);
+    res.json(conResumen(e));
   } catch (err) {
     enviarError(res, err, 'Error al quitar la guía');
   }
@@ -791,6 +822,7 @@ router.delete('/:id', requireSuper, async (req, res) => {
     const e = await cargar(req, res);
     if (!e) return;
     await e.deleteOne();
+    await soltarGuia(e.guia, e._id);
     if (e.guia?.pdf?.id) await EmpaqueGuiaPdf.deleteOne({ _id: e.guia.pdf.id }).catch(() => {});
     emitirEmpaqueEliminado(req.app.get('io'), e._id);
     res.json({ ok: true });
