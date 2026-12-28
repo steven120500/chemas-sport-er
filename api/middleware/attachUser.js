@@ -27,6 +27,11 @@ export default async function attachUser(req, _res, next) {
         };
       }
     } catch (err) {
+      // 🛟 Falló la base (no el token): "probá de nuevo", no 401 (el 401 cierra la sesión y se pierde lo que se estaba editando)
+      if (!["TokenExpiredError", "JsonWebTokenError", "NotBeforeError"].includes(err?.name)) {
+        console.error("⚠️ No se pudo revisar la sesión:", err?.message);
+        return _res.status(503).json({ error: "El servidor no pudo revisar la sesión. Probá de nuevo." });
+      }
       // token vencido o alterado: se trata como anónimo (sin volcar el error completo en los logs)
       if (err?.name !== "TokenExpiredError") console.warn("JWT inválido:", err?.name || "error");
     }

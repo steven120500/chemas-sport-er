@@ -7,6 +7,7 @@ import History from '../models/History.js';
 import { requireAuth, requireSuper, escapeRegex } from '../middleware/auth.js';
 import { emitProductUpdate } from '../utils/realtime.js';
 import { cambiarProducto } from '../utils/stockAtomico.js';
+import { crearHistorial as guardarHistorial } from '../utils/historialSeguro.js';
 import EmisionTienda from '../models/EmisionTienda.js';
 import { apartarEmision, marcarEmision, soltarEmision } from '../utils/emisionTienda.js';
 import { anularFacturaInterna } from '../utils/alegraAnular.js';
@@ -78,11 +79,8 @@ export async function ajustarStockPorUbicacion({
     if (!talla) return { product: null, historyId: null, dorsalesDescontados: [] };
 
     let product = null;
-    if (productId) {
-      try {
-        product = await Product.findById(productId);
-      } catch {}
-    }
+    const conId = /^[a-f\d]{24}$/i.test(String(productId || ''));
+    if (conId) product = await Product.findById(productId);
 
     if (!product && itemNombre) {
       let nameQuery = String(itemNombre).trim();
@@ -96,7 +94,7 @@ export async function ajustarStockPorUbicacion({
       const queryExact = { name: new RegExp(`^${escapedName}$`, "i") };
       if (typeQuery) queryExact.type = new RegExp(`^${typeQuery}$`, "i");
       product = await Product.findOne(queryExact);
-      if (!product) {
+      if (!product && !conId) { // 👈 con ID nunca se le mueve el stock a una "parecida"
         product = await Product.findOne({ name: new RegExp(escapedName, "i") });
       }
     }
@@ -164,22 +162,34 @@ export async function ajustarStockPorUbicacion({
 
     const dorsalesDescontados = descontadosAqui.map((h) => ({ productId: String(product._id), ...h }));
     if (imps.length) {
-      const enHermanos = await rebajarEnHermanos(product, imps, io);
+      const enHermanos = await rebajarEnHermanos(product, imps, io)
+        .catch((e) => { console.error("⚠️ No se rebajó la impresión en la hermana:", e.message); return []; });
       dorsalesDescontados.push(...enHermanos);
     }
 
     // ↩️ Al anular: devolver exactamente las impresiones que se rebajaron en esa venta
     if (delta > 0 && Array.isArray(dorsalesDevolver) && dorsalesDevolver.length) {
-      await devolverImpresiones({ dorsalRefundData: { descontados: dorsalesDevolver } }, product, io);
+      await devolverImpresiones({ dorsalRefundData: { descontados: dorsalesDevolver } }, product, io)
+        .catch((e) => console.error("⚠️ No se pudieron devolver las impresiones:", e.message)); // el stock ya volvió: no se corta
     }
 
     let historyDoc = null;
+    if (delta > 0 && despues > antes) {
+      // 📜 La venta se borra del historial, pero queda escrito qué volvió y quién la anuló ("ajustó": no comisiona)
+      await guardarHistorial({
+        productId: String(product._id),
+        user: vendedor || "Tienda",
+        action: "ajustó stock (anuló venta)",
+        item: `${product.name} (${product.type})`,
+        details: `👤 Cliente: ${nombreCliente || "Cliente Tienda"} | [ID:${product._id}] | ${etiquetaHistorial}[${claveReal}]: ${antes} → ${despues} | ↩️ Se anuló la venta`,
+      });
+    }
     if (crearHistorial && delta < 0) {
       const dorsalText = imps.length
         ? ` | 👕 Dorsal Impreso: ${imps.map((d) => `${d.name.toUpperCase()} #${d.number}`).join(', ')}`
         : '';
       const detalleText = `👤 Cliente: ${nombreCliente || "Cliente Tienda"} | [ID:${product._id}] | ${etiquetaHistorial}[${claveReal}]: ${antes} → ${despues}${dorsalText}`;
-      historyDoc = await History.create({
+      historyDoc = await guardarHistorial({
         productId: product._id,
         user: vendedor || "Tienda",
         action: "vendió / rebajó stock",
@@ -867,6 +877,7 @@ router.delete('/:id', requireSuper, async (req, res) => {
 
     const io = req.app.get('io');
     const devoluciones = [];
+    const sinDevolver = []; // ⚠️ lo que no se pudo: se avisa en pantalla para sumarlo a mano
     // 📦 ?devolverStock=0 → se anula sin tocar el stock (ej. venta repetida que no rebajó, o camiseta dañada)
     const devolverStock = req.query.devolverStock !== '0';
 
@@ -878,7 +889,7 @@ router.delete('/:id', requireSuper, async (req, res) => {
           const cantOrigen = Number.isFinite(v.unidadesRebajadas) ? v.unidadesRebajadas : (Number(v.totalUnidades) || 1);
 
           if (tallaOrigen && cantOrigen > 0 && !String(v.item || "").toLowerCase().includes("envio gam")) {
-            await ajustarStockPorUbicacion({
+            const hecho = await ajustarStockPorUbicacion({
               productId: v.productId,
               itemNombre: v.item,
               talla: tallaOrigen,
@@ -886,8 +897,14 @@ router.delete('/:id', requireSuper, async (req, res) => {
               cantidad: cantOrigen,
               delta: 1, // Devolver stock
               dorsalesDevolver: v.dorsalesDescontados, // 👕 y las impresiones que se rebajaron
+              vendedor: req.user?.name,
+              nombreCliente: factura.cliente?.nombre,
               io
             });
+            if (!hecho.product) {
+              sinDevolver.push(`${cantOrigen}x ${v.item} (Talla ${tallaOrigen}) en ${ubicacionOrigen}`);
+              continue;
+            }
             const dorsalTxt = Array.isArray(v.dorsales) && v.dorsales.length
               ? ` + impresión ${v.dorsales.map((d) => `${d.name} #${d.number}`).join(', ')}`
               : '';
@@ -902,6 +919,10 @@ router.delete('/:id', requireSuper, async (req, res) => {
     }
 
     const alegra = await anularEnAlegra(factura);
+    if (sinDevolver.length) {
+      console.error(`🚨 Venta ${factura.consecutivoOficial} anulada sin devolver:`, sinDevolver.join(' | '));
+      alegra.alegraAviso = [`No se pudo devolver al stock (sumalo a mano): ${sinDevolver.join(', ')}.`, alegra.alegraAviso].filter(Boolean).join(' ');
+    }
 
     return res.status(200).json({ success: true, stockDevuelto: devolverStock, devoluciones, ...alegra });
   } catch (error) {

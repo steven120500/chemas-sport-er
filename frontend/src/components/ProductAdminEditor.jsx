@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+import ConfirmarStock from "./ConfirmarStock";
+import { analizarMovimiento, textoTraspaso } from "../utils/movimientoStock";
 import { toast } from "react-toastify";
 import { toast as toastHOT } from "react-hot-toast";
 import { FaTimes, FaStore, FaWarehouse, FaBoxOpen, FaPlus, FaTshirt, FaUser, FaCheck } from "react-icons/fa";
@@ -61,6 +63,8 @@ function isLikelyObjectId(v) {
   return typeof v === "string" && /^[0-9a-fA-F]{24}$/.test(v);
 }
 
+const AVISO_GUARDAR = "confirmar-guardar"; // un solo aviso a la vez
+
 export default function ProductAdminEditor({
   product,
   viewProduct,
@@ -76,6 +80,7 @@ export default function ProductAdminEditor({
   // ⚠️ Antes las casillas salían de `product` (catálogo, a veces viejo) y al guardar le devolvían al stock lo que otros ya habían vendido.
   const [base] = useState(() => viewProduct || product || {});
   const [edicionId] = useState(() => `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`); // 👈 para que un reintento no rebaje dos veces
+  const cortePrevio = useRef(false); // 📶 algún intento de guardar quedó sin respuesta
   const [invMode, setInvMode] = useState("stock"); 
   const [editedTienda, setEditedTienda] = useState(base?.tienda || {}); 
   const [editedStock, setEditedStock] = useState(base?.stock || {}); 
@@ -146,10 +151,16 @@ export default function ProductAdminEditor({
   const isNino = editedType === "Niño";
   const isBalon = editedType === "Balón" || editedType === "Balones";
   const isLlavero = editedType === "Llaveros" || editedType === "LEGO"; // por unidad (talla U)
-  const tallasVisibles = isLlavero ? ["U"] : (isBalon ? TALLAS_BALON : isNino ? TALLAS_NINO : TALLAS_ADULTO);
+  const tallasDelTipo = isLlavero ? ["U"] : (isBalon ? TALLAS_BALON : isNino ? TALLAS_NINO : TALLAS_ADULTO);
+  // 👻 Unidades guardadas en una talla que no es de esta categoría (ej. una Retro con stock en la 28): antes no se veían
+  // ni se podían corregir. Salen al final, en rojo.
+  const tallasDeMas = [...new Set([base?.tienda, base?.stock, base?.bodega].flatMap((inv) => Object.entries(inv || {}).filter(([, q]) => Number(q) > 0).map(([t]) => t)))]
+    .filter((t) => !tallasDelTipo.includes(t));
+  const tallasVisibles = [...tallasDelTipo, ...tallasDeMas];
 
   const handleStockChange = (size, value) => {
-    const val = parseInt(value, 10) || 0;
+    toastHOT.dismiss(AVISO_GUARDAR); // 👈 si el aviso quedó abierto, ya no vale (tenía las cantidades de antes)
+    const val = Math.max(0, parseInt(value, 10) || 0); // 👈 nunca negativo
     if (invMode === "tienda") setEditedTienda(prev => ({ ...prev, [size]: val }));
     else if (invMode === "stock") setEditedStock(prev => ({ ...prev, [size]: val }));
     else setEditedBodega(prev => ({ ...prev, [size]: val }));
@@ -227,34 +238,12 @@ export default function ProductAdminEditor({
   };
 
   // 🔑 Llaveros y LEGO también abren la venta (se registran y van a empaque); llaveros y LEGO no comisionan (utils/comisionable.js)
-  const checkHasDeduction = () => {
-    let decreased = false;
-    const baseTienda = base?.tienda || {};
-    const baseStock = base?.stock || {};
-    const baseBodega = base?.bodega || {};
+  // 🔁 Un traspaso (se resta en una bodega y se suma igual en otra) no es venta: no pide cliente ni impresión
+  const movimiento = () =>
+    analizarMovimiento(base, { tienda: editedTienda, stock: editedStock, bodega: editedBodega }, tallasVisibles);
 
-    tallasVisibles.forEach((size) => {
-      if (parseInt(baseTienda[size] ?? 0, 10) > parseInt(editedTienda?.[size] ?? 0, 10)) decreased = true;
-      if (parseInt(baseStock[size] ?? 0, 10) > parseInt(editedStock?.[size] ?? 0, 10)) decreased = true;
-      if (parseInt(baseBodega[size] ?? 0, 10) > parseInt(editedBodega?.[size] ?? 0, 10)) decreased = true;
-    });
-    return decreased;
-  };
-
-  // Cuántas camisetas se están rebajando (sumando Tienda, Bodega 1 y Bodega 2)
-  const contarUnidadesRebajadas = () => {
-    const baseTienda = base?.tienda || {};
-    const baseStock = base?.stock || {};
-    const baseBodega = base?.bodega || {};
-    let n = 0;
-    tallasVisibles.forEach((size) => {
-      [[baseTienda, editedTienda], [baseStock, editedStock], [baseBodega, editedBodega]].forEach(([antes, ahora]) => {
-        const d = parseInt(antes[size] ?? 0, 10) - parseInt(ahora?.[size] ?? 0, 10);
-        if (d > 0) n += d;
-      });
-    });
-    return n;
-  };
+  // Cuántas camisetas salen de verdad (por talla, sin contar las que solo cambiaron de bodega)
+  const contarUnidadesRebajadas = () => movimiento().tallas.reduce((n, f) => n + Math.max(0, -f.neto), 0);
 
   // Filtramos las opciones válidas de dorsal para mostrarlas en el selector de venta
   const validDorsalsForSelect = editedDorsalOptions
@@ -291,7 +280,7 @@ export default function ProductAdminEditor({
 
       // 👕 Impresiones escogidas (una por camiseta). El backend las rebaja aquí y en el hermano Player/Fan.
       const finalDorsalOptions = editedDorsalOptions.map(opt => ({ ...opt }));
-      const purchasedDorsals = editedIsNumerable
+      const purchasedDorsals = editedIsNumerable && contarUnidadesRebajadas() > 0 // 👈 en un traspaso no se gasta ninguna impresión
         ? purchasedDorsalIdxs
             .filter((v) => v !== "" && finalDorsalOptions[Number(v)])
             .map((v) => ({ name: finalDorsalOptions[Number(v)].name, number: finalDorsalOptions[Number(v)].number }))
@@ -341,16 +330,39 @@ export default function ProductAdminEditor({
       if (tallasVisibles.some((size) => parseInt(bodegaVieja[size] ?? 0, 10) !== parseInt(cleanBodega[size] ?? 0, 10))) tiendaModificada.push("Bodega 2");
       const etiquetaTienda = tiendaModificada.length > 0 ? tiendaModificada.join(" y ") : "";
 
-      const res = await fetch(`${API_BASE}/api/products/${encodeURIComponent(id)}`, {
-        method: "PUT", 
-        headers: { "Content-Type": "application/json", "x-user": displayName },
-        body: JSON.stringify(payload),
-      });
+      // 📶 Si se corta el internet se reintenta solo: `edicionId` evita que el mismo cambio entre dos veces
+      let res = null;
+      let huboCorte = false;
+      for (let intento = 0; !res; intento++) {
+        try {
+          res = await fetch(`${API_BASE}/api/products/${encodeURIComponent(id)}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json", "x-user": displayName },
+            body: JSON.stringify(payload),
+          });
+        } catch {
+          huboCorte = true;
+          cortePrevio.current = true;
+          if (intento >= 2) {
+            throw Object.assign(new Error("Sin internet: no sabemos si se guardó. No cierres esta pantalla; cuando vuelva la señal tocá Guardar otra vez (no se duplica)."), { delServidor: true });
+          }
+          await new Promise((r) => setTimeout(r, 1500 * (intento + 1)));
+        }
+      }
 
       if (!res.ok) {
         if (res.status === 413) throw new Error("La foto es demasiado pesada.");
         if (res.status === 409) {
           const data = await res.json().catch(() => ({}));
+          if (data.code === "YA_GUARDADA" && (huboCorte || cortePrevio.current)) {
+            // ✅ El primer intento sí había entrado, solo se perdió la respuesta
+            const fresco = await fetch(`${API_BASE}/api/products/${encodeURIComponent(id)}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+            if (fresco) {
+              toast.success("El cambio sí había quedado guardado.");
+              onSaveSuccess(fresco);
+              return;
+            }
+          }
           if (data.code) throw Object.assign(new Error(data.error), { delServidor: true }); // ya no alcanza el stock / ya se había guardado
           const err = new Error("Bloqueado");
           err.lockedBy = data.lockedBy;
@@ -535,7 +547,7 @@ export default function ProductAdminEditor({
 
                     return (
                       <div key={size} className="relative mt-2">
-                        <div className="absolute -top-2.5 left-1/2 transform -translate-x-1/2 px-2 text-[10px] font-black tracking-widest uppercase z-10 bg-black text-white rounded-full">
+                        <div className="absolute -top-2.5 left-1/2 transform -translate-x-1/2 px-2 text-[10px] font-black tracking-widest uppercase z-10 text-white rounded-full" style={{ background: tallasDeMas.includes(size) ? "#dc2626" : "#000" }}>
                           {size}
                         </div>
                         <input 
@@ -551,6 +563,11 @@ export default function ProductAdminEditor({
                     );
                   })}
                 </div>
+                {tallasDeMas.length > 0 && (
+                  <p className="text-xs font-bold text-red-600 mt-4 text-center">
+                    Talla {tallasDeMas.join(", ")}: hay unidades guardadas pero no es talla de {editedType}. Pasalas a la talla correcta o dejalas en 0.
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -703,52 +720,37 @@ export default function ProductAdminEditor({
             <button
               className="w-full bg-black hover:bg-zinc-800 text-white py-4 sm:py-5 text-sm rounded-2xl font-black tracking-widest uppercase shadow-md transition-transform cursor-pointer"
               onClick={() => {
-                const changes = getInventoryChanges();
-                
-                // Si redujo stock y el producto es numerable, vamos directo a la venta: ahí se escoge
-                // la impresión de CADA camiseta rebajada (ver purchasedDorsalIdxs)
-                if (checkHasDeduction() && editedIsNumerable && validDorsalsForSelect.length > 0) {
-                  setPurchasedDorsalIdxs(Array(contarUnidadesRebajadas()).fill(""));
+                const mov = movimiento();
+                const salen = contarUnidadesRebajadas();
+                const abrirVenta = () => {
+                  setPurchasedDorsalIdxs(Array(salen).fill(""));
                   setConfirmCommission(false);
                   setPideJustificacion(false);
                   setShowBuyerModal(true);
-                } else {
-                  toastHOT(
-                    (t) => (
-                      <div className="text-center p-4 rounded-xl border border-gray-200 bg-white shadow-xl">
-                        <p className="font-black text-black mb-2 text-base">¿Seguro que quieres guardar estos cambios?</p>
-                        {changes.length > 0 ? (
-                          <div className="text-left border border-gray-200 bg-gray-50 p-3 rounded-xl mb-4 text-xs font-mono text-gray-600 max-h-32 overflow-y-auto shadow-inner">
-                            {changes.map((change, i) => (<div key={i} className="py-1">{change}</div>))}
-                          </div>
-                        ) : (
-                          <p className="text-xs text-gray-500 mb-4 font-medium">Se actualizarán los datos generales.</p>
-                        )}
-                        <div className="flex gap-3 justify-center mt-2">
-                          <button 
-                            onClick={() => { 
-                              toastHOT.dismiss(t.id); 
-                              if (checkHasDeduction()) {
-                                setPurchasedDorsalIdxs(Array(contarUnidadesRebajadas()).fill(""));
-                                setConfirmCommission(false); 
-                                setPideJustificacion(false);
-                                setShowBuyerModal(true);
-                              } else {
-                                handleSave("", false); 
-                              }
-                            }} 
-                            className="bg-black text-white px-5 py-2.5 rounded-xl font-bold tracking-wider text-xs hover:bg-zinc-800 cursor-pointer shadow-sm transition-colors"
-                          >
-                            SÍ, GUARDAR
-                          </button>
-                          <button onClick={() => toastHOT.dismiss(t.id)} className="text-black bg-gray-100 px-5 py-2.5 rounded-xl font-bold tracking-wider text-xs hover:bg-gray-200 cursor-pointer border border-gray-200 transition-colors">
-                            CANCELAR
-                          </button>
-                        </div>
-                      </div>
-                    ), { duration: 8000, style: { background: 'transparent', boxShadow: 'none', padding: 0 } }
-                  );
+                };
+
+                // Si solo redujo stock y el producto es numerable, vamos directo a la venta: ahí se escoge
+                // la impresión de CADA camiseta rebajada (ver purchasedDorsalIdxs)
+                if (mov.tipo === "rebaja" && editedIsNumerable && validDorsalsForSelect.length > 0) {
+                  abrirVenta();
+                  return;
                 }
+                toastHOT(
+                  (t) => (
+                    <ConfirmarStock
+                      mov={mov}
+                      cambios={getInventoryChanges()}
+                      onNo={() => toastHOT.dismiss(t.id)}
+                      onSi={() => {
+                        toastHOT.dismiss(t.id);
+                        if (salen > 0) abrirVenta();
+                        // 🔁 Traspaso: se guarda de una vez y el historial dice de dónde a dónde
+                        else handleSave("", false, false, mov.salen > 0 ? `🔁 Traspaso: ${textoTraspaso(mov)}` : "");
+                      }}
+                    />
+                  ),
+                  { id: AVISO_GUARDAR, duration: 20000, style: { background: "transparent", boxShadow: "none", padding: 0, maxWidth: "none" } }
+                );
               }}
               disabled={loading}
             >
@@ -871,7 +873,7 @@ export default function ProductAdminEditor({
                   className="md-input"
                   rows={3}
                   maxLength={300}
-                  placeholder="Ej: cambio de talla, camiseta dañada, traspaso, se contó mal…"
+                  placeholder="Ej: cambio de talla, camiseta dañada, se contó mal…"
                   value={justificacion}
                   onChange={(e) => setJustificacion(e.target.value)}
                   autoFocus

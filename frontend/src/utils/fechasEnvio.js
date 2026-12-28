@@ -8,7 +8,7 @@
 //   Ej.: sábado/domingo → sale el lunes; mensajero entrega el martes.
 // - Mensajero: el cliente puede escoger el día de entrega entre los días del mensajero (martes a sábado),
 //   desde el primero posible (antes de las 3 pm → mañana) — ver diasMensajero. La guía sale con ESE día.
-// - 🎄 Vacaciones (VACACIONES, dic-2026, pedido del dueño): esos días no se despacha (ni mensajero ni Correos)
+// - 📅 Vacaciones (VACACIONES, dic-2026, pedido del dueño): esos días no se despacha (ni mensajero ni Correos)
 //   y el mensajero no entrega, salvo los de `entregaSi` (el 26-dic sí entrega; se despacha el 24).
 //   Lo que cae después sale el día de `vuelta` y el checkout avisa (avisoVacaciones).
 
@@ -29,7 +29,7 @@ const diaCR = (d = new Date()) => {
 const masDias = (d, n) => new Date(d.getTime() + n * DIA_MS);
 const ymd = (d) => d.toISOString().slice(0, 10);
 
-// 🎄 Días que no se trabaja (YYYY-MM-DD, inclusive). `vuelta` = día que volvemos (se alista lo que entró en vacaciones).
+// 📅 Días que no se trabaja (YYYY-MM-DD, inclusive). `vuelta` = día que volvemos (se alista lo que entró en vacaciones).
 // `entregaSi` = días dentro de las vacaciones en que el mensajero igual entrega.
 export const VACACIONES = [
   { desde: '2026-12-25', hasta: '2027-01-03', vuelta: '2027-01-04', entregaSi: ['2026-12-26'] },
@@ -121,7 +121,7 @@ export function textoEnvio(tipo, fecha = new Date(), desde = fecha, entregaYMD =
 }
 
 /**
- * 🎄 Aviso para el cliente si su pedido cae en vacaciones: "se alista el lunes 4 de enero…".
+ * 📅 Aviso para el cliente si su pedido cae en vacaciones: "se alista el lunes 4 de enero…".
  * '' si no aplica. `tipo` 'retiro' también (se alista el día que volvemos).
  */
 export function avisoVacaciones(tipo, fecha = new Date(), entregaYMD = '') {

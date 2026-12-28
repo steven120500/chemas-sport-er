@@ -260,28 +260,29 @@ export async function sincronizarManualEnHermanos(product, cambios, io) {
   const hechos = [];
   if (!hayCambios(cambios) || !product?.isNumerable) return hechos;
   for (const prod of await hermanosDe(product)) {
-    let opciones = (prod.dorsalOptions || []).map((o) => (o.toObject ? o.toObject() : { ...o }));
-    const antes = JSON.stringify(opciones);
+    // 🔒 Atómico: si justo se vende una impresión de la hermana, no se pisa
+    const cambio = await cambiarProducto(prod._id, (doc) => {
+      let opciones = (doc.dorsalOptions || []).map((o) => ({ ...o }));
+      const antes = JSON.stringify(opciones);
 
-    const quitar = new Set(cambios.quitadas.map(claveImp));
-    opciones = opciones.filter((o) => !quitar.has(claveImp(o)));
+      const quitar = new Set(cambios.quitadas.map(claveImp));
+      opciones = opciones.filter((o) => !quitar.has(claveImp(o)));
 
-    for (const c of cambios.cantidad) {
-      const opt = opciones.find((o) => claveImp(o) === claveImp(c));
-      if (opt) opt.quantity = c.quantity;
-      else opciones.push({ name: c.name, number: c.number, quantity: c.quantity, imageUrl: '' });
-    }
-    for (const n of cambios.nuevas) {
-      const opt = opciones.find((o) => claveImp(o) === claveImp(n));
-      if (opt) opt.quantity = Math.max(0, parseInt(n.quantity, 10) || 0);
-      else opciones.push({ name: n.name, number: n.number, quantity: Math.max(0, parseInt(n.quantity, 10) || 0), imageUrl: n.imageUrl || '' });
-    }
+      for (const c of cambios.cantidad) {
+        const opt = opciones.find((o) => claveImp(o) === claveImp(c));
+        if (opt) opt.quantity = c.quantity;
+        else opciones.push({ name: c.name, number: c.number, quantity: c.quantity, imageUrl: '' });
+      }
+      for (const n of cambios.nuevas) {
+        const opt = opciones.find((o) => claveImp(o) === claveImp(n));
+        if (opt) opt.quantity = Math.max(0, parseInt(n.quantity, 10) || 0);
+        else opciones.push({ name: n.name, number: n.number, quantity: Math.max(0, parseInt(n.quantity, 10) || 0), imageUrl: n.imageUrl || '' });
+      }
 
-    if (JSON.stringify(opciones) === antes) continue;
-    prod.dorsalOptions = opciones;
-    prod.markModified('dorsalOptions');
-    await prod.save();
-    if (io) emitProductUpdate(io, prod.toObject());
+      return JSON.stringify(opciones) === antes ? null : { vigilar: ['dorsalOptions'], set: { dorsalOptions: opciones } };
+    });
+    if (!cambio) continue;
+    if (io) emitProductUpdate(io, (await Product.findById(prod._id))?.toObject());
     hechos.push({ _id: String(prod._id), name: prod.name, type: prod.type });
   }
   return hechos;

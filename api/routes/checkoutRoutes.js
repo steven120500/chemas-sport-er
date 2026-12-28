@@ -789,24 +789,30 @@ router.delete('/admin/ordenes/:id', requireSuper, async (req, res) => {
       return res.status(409).json({ error: 'La orden se está procesando, probá en un momento.' });
     }
 
+    // 🔒 Se borra de primero: con un doble toque el stock se devuelve una sola vez
+    const mia = await OrdenWeb.findOneAndDelete({ _id: orden._id, 'stock.estado': { $ne: 'rebajando' }, 'factura.estado': { $ne: 'facturando' } });
+    if (!mia) return res.status(409).json({ error: 'La orden se está procesando o ya se borró.' });
+
     const io = req.app.get('io');
     const devoluciones = [];
-    for (const m of orden.stock?.movimientos || []) {
-      await ajustarStockPorUbicacion({
+    for (const m of mia.stock?.movimientos || []) {
+      const hecho = await ajustarStockPorUbicacion({
         productId: m.productId,
         talla: m.talla,
         ubicacion: m.ubicacion,
         cantidad: m.cantidad,
         delta: 1,
         dorsalesDevolver: m.dorsalesDescontados,
+        vendedor: req.user?.name,
+        nombreCliente: `Orden ${orden.orderNumber}`,
         io,
       });
-      devoluciones.push(`${m.cantidad} talla ${m.talla} → ${m.ubicacion}`);
+      if (!hecho.product) console.error(`🚨 Orden ${orden.orderNumber} borrada sin devolver:`, JSON.stringify(m));
+      devoluciones.push(`${hecho.product ? '' : '⚠️ NO SE PUDO, sumalo a mano: '}${m.cantidad} talla ${m.talla} → ${m.ubicacion}`);
     }
-    const historyIds = (orden.stock?.movimientos || []).map((m) => m.historyId).filter((id) => mongoose.isValidObjectId(id));
+    const historyIds = (mia.stock?.movimientos || []).map((m) => m.historyId).filter((id) => mongoose.isValidObjectId(id));
     if (historyIds.length) await History.deleteMany({ _id: { $in: historyIds } }).catch(() => {});
 
-    await OrdenWeb.deleteOne({ _id: orden._id });
     await borrarEmpaqueDeOrden(orden._id, io); // 📦 su empaque también
     console.log(`🗑️ Orden web ${orden.orderNumber} borrada por ${req.user?.name || '?'} · stock devuelto: ${devoluciones.join(', ') || 'nada'}`);
     res.json({

@@ -373,64 +373,6 @@ button:focus-visible {
   box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.35);
 }
 
-/* 🎀 Cinta navideña */
-.pc-ribbon {
-  position: absolute;
-  top: -5px;
-  left: 0;
-  right: 0;
-  height: 8px;
-  z-index: 35;
-  pointer-events: none;
-  background: linear-gradient(90deg, #991b1b, #ef4444 50%, #991b1b);
-  border-top: 1px solid #F5C400;
-  border-bottom: 1px solid #F5C400;
-  border-radius: 4px;
-}
-
-/* ❄️ Capa de nieve sobre el borde superior (debajo de la cinta) */
-.pc-snowcap {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 9px;
-  z-index: 34;
-  fill: #fff;
-  pointer-events: none;
-  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.18));
-  clip-path: inset(0 round 14px 14px 0 0);
-}
-
-/* ❄️ Copos al pasar el mouse */
-.pc-flakes { position: absolute; inset: 0; z-index: 25; pointer-events: none; overflow: hidden; }
-.pc-flakes i {
-  position: absolute;
-  top: -8px;
-  width: 5px;
-  height: 5px;
-  border-radius: 9999px;
-  background: #fff;
-  opacity: 0;
-  box-shadow: 0 0 4px rgba(255, 255, 255, 0.8);
-}
-.pc-flakes i:nth-child(1) { left: 14%; width: 4px; height: 4px; }
-.pc-flakes i:nth-child(2) { left: 34%; width: 6px; height: 6px; }
-.pc-flakes i:nth-child(3) { left: 55%; width: 3px; height: 3px; }
-.pc-flakes i:nth-child(4) { left: 72%; width: 5px; height: 5px; }
-.pc-flakes i:nth-child(5) { left: 88%; width: 4px; height: 4px; }
-.pc-card:hover .pc-flakes i { animation: pcFlake 3.2s linear infinite; }
-.pc-card:hover .pc-flakes i:nth-child(2) { animation-duration: 4s; animation-delay: 0.6s; }
-.pc-card:hover .pc-flakes i:nth-child(3) { animation-duration: 3.6s; animation-delay: 1.3s; }
-.pc-card:hover .pc-flakes i:nth-child(4) { animation-duration: 4.4s; animation-delay: 0.3s; }
-.pc-card:hover .pc-flakes i:nth-child(5) { animation-duration: 3.4s; animation-delay: 1.8s; }
-@keyframes pcFlake {
-  0% { top: -8px; transform: translateX(0); opacity: 0; }
-  12% { opacity: 0.85; }
-  85% { opacity: 0.6; }
-  100% { top: 100%; transform: translateX(14px); opacity: 0; }
-}
-
 /* --- Foto --- */
 .pc-media {
   position: relative;
@@ -484,7 +426,7 @@ button:focus-visible {
 /* --- Badges sobre la foto --- */
 .pc-badges {
   position: absolute;
-  top: 20px;
+  top: 6px;
   left: 6px;
   z-index: 30;
   display: flex;
@@ -688,9 +630,7 @@ button:focus-visible {
   .pc-card, .pc-frame { border-radius: 12px; }
   .pc-frame { border-width: 1.5px; }
   .pc-media { border-top-left-radius: 10px; border-top-right-radius: 10px; }
-  .pc-ribbon { height: 6px; top: -4px; }
-  .pc-snowcap { height: 7px; clip-path: inset(0 round 10px 10px 0 0); }
-  .pc-badges { top: 12px; left: 4px; gap: 3px; max-width: calc(100% - 8px); }
+  .pc-badges { top: 4px; left: 4px; gap: 3px; max-width: calc(100% - 8px); }
   .pc-badge { height: 14px; padding: 0 5px; gap: 3px; font-size: 6.5px; letter-spacing: 0.06em; }
   .pc-dot { width: 4px; height: 4px; }
   .pc-badge-icon { width: 7px; height: 7px; }
@@ -711,13 +651,12 @@ button:focus-visible {
 
 /* Tablet / desktop */
 @media (min-width: 640px) {
-  .pc-badges { top: 26px; left: 10px; gap: 5px; }
+  .pc-badges { top: 10px; left: 10px; gap: 5px; }
   .pc-badge { height: 22px; padding: 0 9px; font-size: 10px; gap: 5px; }
   .pc-dot { width: 6px; height: 6px; }
   .pc-badge-icon { width: 9px; height: 9px; }
   .pc-badge--popular { width: auto; padding: 0 9px; }
   .pc-badge--popular .pc-badge-label { display: inline; }
-  .pc-snowcap { height: 12px; }
   .pc-seal { right: 10px; bottom: 10px; width: 68px; height: 68px; }
   .pc-new { top: -12px; right: -12px; width: 54px; height: 54px; }
   .pc-new span { font-size: 11px; }
@@ -732,7 +671,7 @@ button:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pc-seal-ring, .shine-sutil, .pc-card:hover .pc-img--alt, .pc-card:hover .pc-flakes i { animation: none; }
+  .pc-seal-ring, .shine-sutil, .pc-card:hover .pc-img--alt { animation: none; }
   .pc-img, .pc-seal-svg, .pc-arrow { transition: none; }
 }
 
@@ -753,26 +692,22 @@ button:focus-visible {
 
 /* =================================================================
    BIENVENIDO (Bienvenido.jsx) — clases bv-*
-   Hero navideño: noche verde con luces, nieve y gorrito en el titular +
+   Hero en blanco y negro +
    UN carrusel curvo (interior de un cilindro) que rota de colección
    en cada vuelta: Temporada 26/27 → Retro → LEGO.
    --u lo pone el componente (1440 unidades de ancho en compu, 640 en celular).
    La posición/forma de cada card se calcula en JS cada frame.
    ================================================================= */
 .bv-section {
-  --bv-ink: #FFFDF7;
-  --bv-sub: rgba(255, 253, 247, 0.72);
-  --bv-green: #0f5132;
-  --bv-red: #d42a2a;
-  --bv-gold: #F5C400;
+  --bv-ink: #ffffff;
+  --bv-sub: rgba(255, 255, 255, 0.72);
   position: relative;
   width: 100%;
   overflow: hidden;
   padding: calc(var(--u) * 56) 0 calc(var(--u) * 48);
   background:
-    radial-gradient(900px 420px at 15% 0%, rgba(212, 42, 42, 0.28), transparent 70%),
-    radial-gradient(800px 420px at 90% 100%, rgba(245, 196, 0, 0.12), transparent 70%),
-    linear-gradient(180deg, #0d3d27 0%, #0a2f1e 60%, #082416 100%);
+    radial-gradient(900px 420px at 50% 0%, rgba(255, 255, 255, 0.1), transparent 70%),
+    linear-gradient(180deg, #111 0%, #000 100%);
   color: var(--bv-ink);
   user-select: none;
   -webkit-user-select: none;
@@ -789,20 +724,6 @@ button:focus-visible {
   padding: 0 16px;
   pointer-events: none; /* 👈 deja arrastrar las cards que suben por los lados */
 }
-.bv-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: calc(var(--u) * 8) calc(var(--u) * 18);
-  border-radius: 9999px;
-  background: var(--bv-red);
-  color: #fff;
-  box-shadow: 0 6px 18px -8px rgba(212, 42, 42, 0.8);
-  font-size: max(12px, calc(var(--u) * 16.6));
-  font-weight: 600;
-  line-height: 1.2;
-}
-.bv-badge svg { width: 1.05em; height: 1.05em; flex: none; color: var(--bv-gold); }
 .bv-title {
   margin: calc(var(--u) * 22) 0 0;
   font-family: 'Inter Tight', system-ui, -apple-system, Helvetica, Arial, sans-serif;
@@ -814,7 +735,7 @@ button:focus-visible {
   text-transform: none;
 }
 .bv-title-line { display: block; }
-/* Colecciones del carrusel en una línea chiquita (la activa en dorado) */
+/* Colecciones del carrusel en una línea chiquita (la activa en blanco) */
 .bv-colecciones {
   display: flex;
   flex-wrap: wrap;
@@ -825,35 +746,19 @@ button:focus-visible {
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(255, 253, 247, 0.45);
+  color: rgba(255, 255, 255, 0.45);
 }
 .bv-colecciones span { transition: color 0.4s ease; }
 .bv-colecciones span + span::before {
   content: '✦';
   margin: 0 0.9em;
-  color: rgba(245, 196, 0, 0.5);
+  color: rgba(255, 255, 255, 0.4);
 }
-.bv-colecciones span.is-active { color: var(--bv-gold); }
+.bv-colecciones span.is-active { color: #fff; }
 .bv-title-line--2 { letter-spacing: -0.022em; }
 .bv-title-mark {
   position: relative;
   display: inline-block;
-  background: linear-gradient(90deg, #FFE600, #F5C400 50%, #D4A000);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-/* Gorrito de Santa sobre la "V" */
-.bv-title-hat-wrap { position: relative; display: inline-block; }
-.bv-title-hat {
-  position: absolute;
-  left: -0.2em;
-  top: -0.36em;
-  width: 0.62em;
-  height: 0.54em;
-  transform: rotate(-16deg);
-  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.35));
-  pointer-events: none;
 }
 .bv-title-mark svg {
   position: absolute;
@@ -865,7 +770,7 @@ button:focus-visible {
 }
 .bv-title-mark path {
   fill: none;
-  stroke: var(--bv-red);
+  stroke: #fff;
   stroke-width: 6;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
@@ -889,7 +794,7 @@ button:focus-visible {
   pointer-events: none;
 }
 .bv-note--top {
-  color: var(--bv-gold);
+  color: #fff;
   top: calc(var(--u) * 92);
   left: calc(50% + var(--u) * 420);
   font-size: calc(var(--u) * 38);
@@ -911,7 +816,7 @@ button:focus-visible {
   height: calc(var(--u) * 54);
 }
 .bv-arrow-top path,
-.bv-doodle path { stroke: var(--bv-gold) !important; }
+.bv-doodle path { stroke: #fff !important; }
 .bv-arrow-top path,
 .bv-doodle path,
 .bv-note--cta path {
@@ -950,20 +855,8 @@ button:focus-visible {
     radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0) 62%),
     var(--card-bg);
 }
-.bv-card--rojo { --card-bg: linear-gradient(170deg, #e23b3b, #a51616 60%, #6e0c0c); }
-.bv-card--menta { --card-bg: linear-gradient(170deg, #EAF3E3, #C7DDBA); }
-.bv-card--crema { --card-bg: linear-gradient(170deg, #FFFBF2, #EFE4CF); }
-.bv-card--rosa { --card-bg: linear-gradient(170deg, #FCEDEA, #F0CFC8); }
-/* Nieve acumulada en el borde de arriba (sigue la inclinación desde JS) */
-.bv-card-snow {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform-origin: 0 0;
-  fill: #fff;
-  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.12));
-  pointer-events: none;
-}
+.bv-card--blanca { --card-bg: linear-gradient(170deg, #ffffff, #e4e4e7); }
+.bv-card--gris { --card-bg: linear-gradient(170deg, #e4e4e7, #a1a1aa); }
 
 .bv-card-img {
   position: absolute;
@@ -991,7 +884,7 @@ button:focus-visible {
   translate: -120% 0;
   pointer-events: none;
 }
-.bv-card-snow, .bv-card-label { z-index: 2; }
+.bv-card-label { z-index: 2; }
 .bv-card { transition: opacity 0.35s ease; }
 .bv-card-img { transition: scale 0.6s cubic-bezier(0.16, 1, 0.3, 1), translate 0.6s cubic-bezier(0.16, 1, 0.3, 1), rotate 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
 .bv-card-label i { transition: background-color 0.3s ease, translate 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
@@ -1002,7 +895,7 @@ button:focus-visible {
   .bv-card:hover::after { translate: 120% 0; transition: translate 0.9s ease; }
   .bv-card:hover .bv-card-img { scale: 1.09; translate: 0 calc(var(--u) * -10); rotate: -3deg; }
   .bv-card:hover .bv-card-img.is-cover { scale: 1.07; translate: 0 0; rotate: 0deg; }
-  .bv-card:hover .bv-card-label i { background: var(--bv-red); translate: calc(var(--u) * 2) 0; }
+  .bv-card:hover .bv-card-label i { background: #52525b; translate: calc(var(--u) * 2) 0; }
   .bv-card:hover .bv-card-label i svg { rotate: -45deg; }
 }
 
@@ -1035,7 +928,7 @@ button:focus-visible {
   width: max(16px, calc(var(--u) * 22));
   height: max(16px, calc(var(--u) * 22));
   border-radius: 9999px;
-  background: var(--bv-green);
+  background: #000;
   color: #fff;
 }
 .bv-card-label svg { width: 60%; height: 60%; }
@@ -1055,7 +948,7 @@ button:focus-visible {
 .bv-cta-ring {
   display: inline-flex;
   padding: calc(var(--u) * 7);
-  border: 1.5px dashed var(--bv-gold);
+  border: 1.5px dashed #fff;
   border-radius: 9999px;
 }
 .bv-section .bv-cta {
@@ -1067,8 +960,8 @@ button:focus-visible {
   padding: 0 calc(var(--u) * 30);
   border: 0;
   border-radius: 9999px;
-  background: var(--bv-red);
-  color: #fff;
+  background: #fff;
+  color: #000;
   font-size: max(15px, calc(var(--u) * 17));
   font-weight: 600;
   letter-spacing: 0;
@@ -1078,52 +971,12 @@ button:focus-visible {
   transition: background-color 0.25s ease, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .bv-section .bv-cta:hover {
-  background: #b71f1f;
+  background: #e4e4e7;
+  color: #000;
   border: 0;
   transform: translateY(-2px);
 }
-.bv-section .bv-cta:focus-visible { outline: 3px solid var(--bv-gold); outline-offset: 4px; }
-
-/* --- Luces y nieve --- */
-.bv-lights {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 2;
-  overflow: visible;
-  pointer-events: none;
-}
-.bv-lights-wire { fill: none; stroke: #2b3a2f; stroke-width: 1.6; }
-.bv-light {
-  filter: drop-shadow(0 0 5px currentColor);
-  animation: bvTwinkle 1.8s ease-in-out infinite;
-}
-@keyframes bvTwinkle {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-.bv-snow {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  overflow: hidden;
-  pointer-events: none;
-}
-.bv-snow i {
-  position: absolute;
-  top: -10px;
-  border-radius: 9999px;
-  background: #fff;
-  animation: bvSnow linear infinite;
-}
-@keyframes bvSnow {
-  0% { transform: translate3d(0, -10px, 0); }
-  100% { transform: translate3d(var(--drift), 1300px, 0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .bv-light { animation: none; }
-  .bv-snow { display: none; }
-}
+.bv-section .bv-cta:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
 
 .bv-note--cta {
   right: calc(100% + var(--u) * 14);
@@ -1141,7 +994,6 @@ button:focus-visible {
 
 /* --- Celular (≤ 820px): escala de 640 unidades --- */
 .bv-section.is-mobile { padding: 28px 0 30px; }
-.bv-section.is-mobile .bv-badge { padding: 6px 13px; font-size: 12.5px; }
 .bv-section.is-mobile .bv-title {
   margin-top: 16px;
   font-size: clamp(38px, 11.4vw, 56px);
@@ -1168,13 +1020,13 @@ button:focus-visible {
 .bv-section.is-mobile .bv-note--cta svg { display: none; }
 
 @keyframes bvPing {
-  0% { box-shadow: 0 0 0 0 rgba(245, 196, 0, 0.6); }
-  80%, 100% { box-shadow: 0 0 0 8px rgba(245, 196, 0, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.6); }
+  80%, 100% { box-shadow: 0 0 0 8px rgba(255, 255, 255, 0); }
 }
 
 /* =================================================================
-   INTRO NAVIDEÑA (WorldCupIntro.jsx) — clases xi-*
-   "Gol navideño": balón con gorro de Santa cae, rebota, remate,
+   INTRO (WorldCupIntro.jsx) — clases xi-*
+   "Gol" en blanco y negro: balón que cae, rebota, remate,
    explosión de estrellas y logo letra por letra.
    ================================================================= */
 .xi-root {
@@ -1191,64 +1043,11 @@ button:focus-visible {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(900px 500px at 15% -10%, rgba(220, 38, 38, 0.28), transparent 70%),
-    radial-gradient(900px 500px at 85% 110%, rgba(22, 163, 74, 0.26), transparent 70%),
-    linear-gradient(180deg, #050505 0%, #0a0f0c 100%);
+    radial-gradient(900px 500px at 50% -10%, rgba(255, 255, 255, 0.1), transparent 70%),
+    linear-gradient(180deg, #111 0%, #000 100%);
 }
 
-/* Nieve */
-.xi-snow { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
-.xi-flake {
-  position: absolute;
-  top: -12px;
-  border-radius: 9999px;
-  background: #fff;
-  animation-name: xiSnow;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-}
-@keyframes xiSnow {
-  0% { transform: translate3d(0, -12px, 0); }
-  100% { transform: translate3d(var(--drift, 0px), 105vh, 0); }
-}
-
-/* Guirnalda */
-.xi-garland {
-  position: absolute;
-  top: 0;
-  left: -2%;
-  right: -2%;
-  height: 100px;
-  z-index: 3;
-  pointer-events: none;
-}
-.xi-garland-wire { position: absolute; inset: 0; width: 100%; height: 100%; }
-.xi-bulb {
-  position: absolute;
-  width: 9px;
-  height: 13px;
-  margin-left: -4.5px;
-  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
-  background: var(--bulb);
-  box-shadow: 0 0 10px 2px var(--bulb);
-  animation: xiTwinkle 1.4s ease-in-out infinite;
-}
-.xi-bulb::before {
-  content: '';
-  position: absolute;
-  top: -4px;
-  left: 2.5px;
-  width: 4px;
-  height: 5px;
-  border-radius: 1px;
-  background: #374151;
-}
-@keyframes xiTwinkle {
-  0%, 100% { opacity: 1; box-shadow: 0 0 12px 3px var(--bulb); }
-  50% { opacity: 0.35; box-shadow: 0 0 2px 0 var(--bulb); }
-}
-
-/* Halo dorado detrás del logo */
+/* Halo blanco detrás del logo */
 .xi-halo {
   position: absolute;
   top: 50%;
@@ -1257,7 +1056,7 @@ button:focus-visible {
   height: 640px;
   margin: -320px 0 0 -320px;
   border-radius: 9999px;
-  background: radial-gradient(circle, rgba(245, 196, 0, 0.22), rgba(220, 38, 38, 0.08) 45%, transparent 70%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.05) 45%, transparent 70%);
   z-index: 2;
   pointer-events: none;
 }
@@ -1284,14 +1083,6 @@ button:focus-visible {
 }
 .xi-ball-core { width: 100%; height: 100%; }
 .xi-ball-svg { width: 100%; height: 100%; filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.5)); }
-.xi-hat {
-  position: absolute;
-  top: -42%;
-  left: 2%;
-  width: 78%;
-  transform-origin: 30% 90%;
-}
-.xi-hat-svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.35)); }
 .xi-shadow {
   position: absolute;
   top: 50%;
@@ -1312,7 +1103,7 @@ button:focus-visible {
   height: 120px;
   margin: -60px 0 0 -60px;
   border-radius: 9999px;
-  border: 3px solid #F5C400;
+  border: 3px solid #fff;
 }
 .xi-particle { position: absolute; display: block; margin: -8px 0 0 -8px; }
 .xi-dot { display: block; width: 100%; height: 100%; border-radius: 9999px; }
@@ -1335,28 +1126,18 @@ button:focus-visible {
   letter-spacing: -0.04em;
   color: #fff;
 }
-.xi-word--red { color: #ef4444; text-shadow: 0 0 30px rgba(239, 68, 68, 0.45); }
 .xi-letter { display: inline-block; transform-origin: 50% 100%; }
 .xi-er {
   margin-top: 14px;
   padding: 6px 22px 6px 30px;
   border-radius: 9999px;
-  background: linear-gradient(90deg, #FFE600, #F5C400 50%, #D4A000);
+  background: #fff;
   color: #111;
   font-size: 20px;
   font-weight: 900;
   letter-spacing: 0.4em;
-  box-shadow: 0 10px 30px -8px rgba(245, 196, 0, 0.6);
+  box-shadow: 0 10px 30px -8px rgba(255, 255, 255, 0.4);
 }
-.xi-greet {
-  margin: 18px 0 0;
-  font-size: 12px;
-  font-weight: 800;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.85);
-  white-space: nowrap;
-}
-
 /* Pie: progreso + saltar */
 .xi-footer {
   position: absolute;
@@ -1381,7 +1162,7 @@ button:focus-visible {
   width: 100%;
   height: 100%;
   transform-origin: 0 50%;
-  background: linear-gradient(90deg, #dc2626, #F5C400, #16a34a);
+  background: #fff;
 }
 .xi-root .xi-skip {
   padding: 6px 14px;
@@ -1396,15 +1177,13 @@ button:focus-visible {
   transition: color 0.2s, border-color 0.2s;
 }
 .xi-root .xi-skip:hover { color: #fff; border-color: #fff; transform: none; }
-.xi-root .xi-skip:focus-visible { outline: 2px solid #F5C400; outline-offset: 2px; }
+.xi-root .xi-skip:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 @media (min-width: 640px) {
   .xi-ball { width: 120px; height: 120px; margin: -60px 0 0 -60px; }
   .xi-shadow { width: 120px; margin: 58px 0 0 -60px; }
   .xi-word { font-size: 112px; }
   .xi-er { font-size: 28px; margin-top: 18px; }
-  .xi-greet { font-size: 15px; margin-top: 24px; }
-  .xi-bulb { width: 11px; height: 16px; margin-left: -5.5px; }
   .xi-halo { width: 900px; height: 900px; margin: -450px 0 0 -450px; }
 }
 
@@ -5571,20 +5350,43 @@ button.nf-prod:hover { background: #f4f4f5; color: #000; border-color: #000; tra
 .em-search-cargando { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 11px; font-weight: 800; color: #71717a; white-space: nowrap; }
 .em-search-cargando svg { width: 12px; height: 12px; position: static !important; }
 
-/* 🎄 Checkout: aviso de vacaciones (el pedido se alista cuando volvemos) */
+/* 📅 Checkout: aviso de vacaciones (el pedido se alista cuando volvemos) */
 .co-vacaciones {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   margin: 14px 0 4px;
   padding: 12px 14px;
-  border: 1px solid #f5c400;
+  border: 1px solid #000;
   border-radius: 12px;
-  background: #fff8db;
-  color: #5c4500;
+  background: #f4f4f5;
+  color: #000;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.4;
 }
 .co-vacaciones span { font-size: 18px; line-height: 1; }
 .co-vacaciones p { margin: 0; }
+
+/* 🔁 Confirmar cambios de stock en el editor (ConfirmarStock.jsx): traspaso / suma / rebaja / no cuadra */
+.cs-card { width: 340px; max-width: calc(100vw - 32px); overflow: hidden; border: 2px solid #000; border-radius: 16px; background: #fff; color: #000; box-shadow: 0 20px 45px -15px rgba(0, 0, 0, 0.4); }
+.cs-head { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 14px; border-bottom: 2px solid #000; font-size: 12px; font-weight: 900; letter-spacing: 0.12em; text-transform: uppercase; }
+.cs-card.is-traspaso .cs-head { background: #000; color: #fff; }
+.cs-card.is-revisar { border-color: #dc2626; }
+.cs-card.is-revisar .cs-head { background: #dc2626; border-color: #dc2626; color: #fff; }
+.cs-body { padding: 14px; text-align: center; }
+.cs-title { margin: 0 0 10px; font-size: 16px; font-weight: 900; line-height: 1.25; }
+.cs-lista { display: grid; gap: 6px; max-height: 180px; overflow-y: auto; }
+.cs-fila { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #e4e4e7; border-radius: 10px; font-size: 13px; font-weight: 700; text-align: left; }
+.cs-fila b { min-width: 34px; padding: 3px 6px; border-radius: 6px; background: #000; color: #fff; font-size: 12px; text-align: center; }
+.cs-fila span { flex: 1; min-width: 0; }
+.cs-fila i { font-style: normal; font-weight: 900; }
+.cs-fila small { display: block; color: #dc2626; font-size: 11px; }
+.cs-fila strong { font-size: 16px; font-weight: 900; }
+.cs-fila.is-mal { border-color: #dc2626; background: #fef2f2; }
+.cs-detalle { max-height: 80px; margin-top: 8px; overflow-y: auto; color: #71717a; font-family: ui-monospace, Menlo, monospace; font-size: 11px; line-height: 1.6; }
+.cs-nota { margin: 10px 0 12px; color: #52525b; font-size: 12px; font-weight: 600; line-height: 1.4; }
+.cs-botones { display: flex; gap: 8px; }
+.cs-card .cs-btn { flex: 1; padding: 11px 8px; border: 1px solid #d4d4d8; border-radius: 12px; background: #f4f4f5; color: #000; font-size: 11px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; }
+.cs-card .cs-btn.is-primary { border-color: #000; background: #000; color: #fff; }
+.cs-card .cs-btn:hover { transform: none; opacity: 0.85; }

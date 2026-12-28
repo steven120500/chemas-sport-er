@@ -3,7 +3,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 
 // ⚠️ Estilos en index.css (sección "BIENVENIDO", clases bv-*).
 // Hero con UN carrusel curvo (como el interior de un cilindro) que va rotando de colección:
-// Temporada 26/27 → Retro → LEGO → NBA·MLB·F1 (salteado), cambiando en cada vuelta. Decoración navideña: luces, nieve y gorrito.
+// Temporada 26/27 → Retro → LEGO → NBA·MLB·F1 (salteado), cambiando en cada vuelta. Colores: blanco y negro.
 // Toda la geometría se calcula en "unidades" (--u): 1440 de ancho en compu, 640 en celular.
 // Las tarjetas se dibujan cada frame con transform + clip-path (sin layout), así corre liso en iPhone.
 
@@ -146,79 +146,6 @@ const nota = (delay, rotate) => ({
   show: { opacity: 1, y: 0, rotate, transition: { duration: 0.6, delay } },
 });
 
-/* ============ Decoración navideña ============ */
-const COLORES_LUZ = ['#ff3b3b', '#ffd23f', '#2ecc71', '#ffffff'];
-
-// Guirnalda: cable con ondas y focos que titilan (en px, según el ancho real para no deformarse)
-const Guirnalda = ({ W, u }) => {
-  const paso = Math.max(150 * u, 90);
-  const n = Math.ceil(W / paso) + 1;
-  const caida = Math.max(22 * u, 14);
-  let d = 'M0 4';
-  const focos = [];
-  for (let i = 0; i < n; i++) {
-    const x0 = i * paso;
-    d += ` Q${f1(x0 + paso / 2)} ${f1(4 + caida * 2)} ${f1(x0 + paso)} 4`;
-    [0.25, 0.5, 0.75].forEach((k, j) => {
-      const x = x0 + paso * k;
-      const y = 4 + caida * 2 * 2 * k * (1 - k); // punto sobre la curva
-      focos.push({ x, y, color: COLORES_LUZ[(i * 3 + j) % COLORES_LUZ.length], delay: ((i * 3 + j) % 5) * 0.35 });
-    });
-  }
-  const r = Math.max(5 * u, 3.5);
-  return (
-    <svg className="bv-lights" width={W} height={caida * 2 + r * 3 + 8} aria-hidden="true">
-      <path d={d} className="bv-lights-wire" />
-      {focos.map((f, i) => (
-        <g key={i} transform={`translate(${f1(f.x)} ${f1(f.y)})`}>
-          <rect x={-r * 0.45} y={0} width={r * 0.9} height={r * 0.7} rx={1} fill="#2b3a2f" />
-          <ellipse
-            className="bv-light"
-            cx={0}
-            cy={r * 0.7 + r * 1.2}
-            rx={r}
-            ry={r * 1.3}
-            fill={f.color}
-            style={{ color: f.color, animationDelay: `${f.delay}s` }}
-          />
-        </g>
-      ))}
-    </svg>
-  );
-};
-
-// Nieve: copos fijos (semilla) con caída CSS; con "Reducir movimiento" quedan quietos
-const COPOS = (() => {
-  let seed = 7;
-  const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
-  return Array.from({ length: 46 }, () => ({
-    left: rnd() * 100,
-    size: 2 + rnd() * 4,
-    dur: 9 + rnd() * 10,
-    delay: -rnd() * 19,
-    drift: (rnd() - 0.5) * 60,
-    op: 0.35 + rnd() * 0.5,
-  }));
-})();
-const Nieve = () => (
-  <div className="bv-snow" aria-hidden="true">
-    {COPOS.map((c, i) => (
-      <i
-        key={i}
-        style={{
-          left: `${c.left}%`,
-          width: c.size,
-          height: c.size,
-          opacity: c.op,
-          animationDuration: `${c.dur}s`,
-          animationDelay: `${c.delay}s`,
-          '--drift': `${c.drift}px`,
-        }}
-      />
-    ))}
-  </div>
-);
-
 const Bienvenido = ({ onNavigate }) => {
   const reduceMotion = useReducedMotion();
   const sectionRef = useRef(null);
@@ -347,10 +274,6 @@ const Bienvenido = ({ onNavigate }) => {
         } else if (c.img) {
           c.img.style.transform = `translate3d(${f1(w / 2 + 1 - imgW / 2)}px,${f1(ycLocal - imgH / 2 - h0 * 0.06 * s)}px,0) scale(${s.toFixed(3)})`;
         }
-        if (c.snow) {
-          const ang = Math.atan2(eR.top - eL.top, w);
-          c.snow.style.transform = `translate3d(1px,${f1(eL.top - top - 1)}px,0) rotate(${ang.toFixed(4)}rad)`;
-        }
         if (c.lbl) {
           // 👈 pegado a la esquina inferior izquierda (que sube/baja según la inclinación)
           c.lbl.style.transform = `translate3d(${f1(1 + 11 * u)}px,${f1(eL.bot - top - 11 * u)}px,0) translateY(-100%) scale(${Math.min(s, 1.2).toFixed(3)})`;
@@ -468,26 +391,12 @@ const Bienvenido = ({ onNavigate }) => {
       className={`bv-section${mobile ? ' is-mobile' : ''}`}
       style={{ '--u': `${u}px` }}
     >
-      {/* 🎄 Fondo navideño: luces arriba y nieve cayendo */}
-      <Guirnalda W={layout.W} u={u} />
-      <Nieve />
-
       <motion.div className="bv-copy" variants={grupo} initial={anim} animate="show">
         <h2 className="bv-title">
           <motion.span variants={subeBlur} className="bv-title-line">
-            ¡
-            <span className="bv-title-hat-wrap">
-              <svg className="bv-title-hat" viewBox="0 0 64 56" aria-hidden="true">
-                <path d="M8 40C14 18 30 6 50 8C46 16 50 26 56 34Z" fill="#c8102e" />
-                <path d="M8 40C14 18 30 6 50 8C40 12 32 22 26 40Z" fill="#a50d26" opacity="0.55" />
-                <rect x="2" y="36" width="58" height="13" rx="6.5" fill="#fff" />
-                <circle cx="54" cy="36" r="7" fill="#fff" />
-              </svg>
-              F
-            </span>
-            eliz{' '}
+            Vestí tu{' '}
             <span className="bv-title-mark">
-              Navidad!
+              pasión
               <svg viewBox="0 0 200 20" preserveAspectRatio="none" aria-hidden="true">
                 <motion.path variants={trazo(1)} d="M4 14 C 50 4, 120 4, 196 10" />
               </svg>
@@ -496,7 +405,7 @@ const Bienvenido = ({ onNavigate }) => {
         </h2>
 
         <motion.p variants={subeBlur} className="bv-subtitle">
-          Regalá la camiseta de su equipo.
+          La camiseta de tu equipo está aquí.
         </motion.p>
 
         {/* Colecciones del carrusel (solo texto; la activa resaltada) */}
@@ -514,9 +423,9 @@ const Bienvenido = ({ onNavigate }) => {
               <motion.path variants={trazo(1.35)} d="M40 14 L28 46" />
             </svg>
             <motion.span variants={nota(1.4, 12)} className="bv-note bv-note--top">
-              ¡Ideas para
+              ¡Elegí
               <br />
-              regalar!
+              la tuya!
             </motion.span>
             <svg className="bv-arrow-top" viewBox="0 0 160 260" aria-hidden="true">
               <motion.path variants={trazo(1.6)} d="M70 6 C 120 40, 150 110, 118 170 S 40 238, 22 246" />
@@ -568,7 +477,6 @@ const Bienvenido = ({ onNavigate }) => {
                           el,
                           img: el.querySelector('img'),
                           lbl: el.querySelector('.bv-card-label'),
-                          snow: el.querySelector('.bv-card-snow'),
                           cover: !!fila.cover,
                           on: el.style.visibility === 'visible', // 👈 arranca escondida hasta el primer dibujo
                         };
@@ -577,7 +485,7 @@ const Bienvenido = ({ onNavigate }) => {
                         if (lista.every((c) => !c)) lista.length = 0;
                       }
                     }}
-                    className={`bv-card bv-card--${fila.blend ? (i % 2 === 0 ? 'crema' : 'rosa') : (i % 2 === 0 ? 'rojo' : 'menta')}`}
+                    className={`bv-card bv-card--${i % 2 === 0 ? 'blanca' : 'gris'}`}
                     style={{ width: wMax + 4, height: boxH }}
                     onClick={() => handleIrAProductos(item.categoria || fila.categoria, item.busqueda)}
                     aria-hidden="true"
@@ -590,9 +498,6 @@ const Bienvenido = ({ onNavigate }) => {
                       className={`bv-card-img${fila.blend ? ' is-blend' : ''}${fila.cover ? ' is-cover' : ''}`}
                       style={fila.cover ? { width: wMax + 4, height: boxH } : { width: GEO.w0 * u * 0.86, height: GEO.h0 * u * 0.62 }}
                     />
-                    <svg className="bv-card-snow" viewBox="0 0 200 26" preserveAspectRatio="none" aria-hidden="true" style={{ width: wMax + 4, height: 20 * u }}>
-                      <path d="M0 0H200V10C190 14 184 20 176 17C168 14 166 8 156 11C146 14 144 22 132 20C120 18 122 9 110 10C98 11 98 19 86 18C74 17 76 8 64 9C52 10 52 21 40 20C28 19 30 10 18 11C10 12 6 16 0 14Z" />
-                    </svg>
                     <span className="bv-card-label">
                       <i>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">

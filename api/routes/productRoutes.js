@@ -1,6 +1,5 @@
 import express from 'express';
 import Product from '../models/Product.js';
-import History from '../models/History.js';
 import cloudinary, { UPLOAD_LIMIT } from '../config/cloudinary.js';
 import { productImageIds, destroyIfUnused } from '../utils/cloudinaryCleanup.js';
 import multer from 'multer';
@@ -8,9 +7,10 @@ import multer from 'multer';
 import { requireAuth, requireRole, canSeeHidden, escapeRegex } from '../middleware/auth.js';
 import { emitProductUpdate } from '../utils/realtime.js';
 import { agregarVentasAEmpaque } from '../utils/empaques.js'; // 📦 Empaque (pedidos por alistar)
+import { crearHistorial, resumenStock } from '../utils/historialSeguro.js'; // 📜
 import { rutaAnular } from '../utils/anularVenta.js';
 import { catalogoCacheado } from '../utils/catalogoCache.js'; // ⚡ caché del catálogo público
-import { leerImpresiones, rebajarEnOpciones, rebajarEnHermanos, esMismaImpresion, cambiosManuales, sincronizarManualEnHermanos, emparejarImpresiones } from '../utils/dorsales.js';
+import { leerImpresiones, rebajarEnOpciones, rebajarEnHermanos, cambiosManuales, sincronizarManualEnHermanos, emparejarImpresiones } from '../utils/dorsales.js';
 
 const router = express.Router();
 
@@ -125,7 +125,7 @@ function leerObjeto(v) {
   if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return null; } }
   return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
 }
-/** → [{ campo, etiqueta, talla, delta }] o null si el frontend es viejo (no manda inventarioBase) */
+/** → [{ campo, etiqueta, talla, antes, delta }] o null si el frontend es viejo (no manda inventarioBase) */
 function leerDiferencias(body) {
   const base = leerObjeto(body.inventarioBase);
   if (!base) return null;
@@ -137,7 +137,7 @@ function leerDiferencias(body) {
     const antes = sanitizeInv(leerObjeto(base[campo]));
     for (const talla of new Set([...Object.keys(antes), ...Object.keys(nuevo)])) {
       const delta = (nuevo[talla] ?? 0) - (antes[talla] ?? 0);
-      if (delta && !/[.$]/.test(talla)) out.push({ campo, etiqueta, talla, delta });
+      if (delta && !/[.$]/.test(talla)) out.push({ campo, etiqueta, talla, antes: antes[talla] ?? 0, delta });
     }
   }
   return out;
@@ -184,6 +184,11 @@ async function processDorsalOptions(rawOptions) {
   return processed.filter(Boolean);
 }
 
+// 🛟 Pasos que van DESPUÉS de mover el stock: si uno falla, se anota y se sigue (el historial siempre queda)
+async function intentar(que, fn, porDefecto) {
+  try { return await fn(); } catch (e) { console.error(`⚠️ [PRODUCTO] Falló ${que}:`, e.message); return porDefecto; }
+}
+
 /* ========================= Crear Producto ========================= */
 router.post('/', requireRole('add'), upload.any(), async (req, res) => {
   try {
@@ -193,6 +198,16 @@ router.post('/', requireRole('add'), upload.any(), async (req, res) => {
 
     if (!files.length) {
       return res.status(400).json({ error: 'No se enviaron imágenes' });
+    }
+
+    // 👯 Se cayó el internet al guardar y le dieron otra vez: sin esto quedaba el producto repetido (y el inventario doble)
+    const nombreNuevo = String(req.body.name || '').trim();
+    const tipoNuevo = String(req.body.type || '').trim();
+    const repetido = nombreNuevo && await Product.exists({
+      name: { $regex: `^${escapeRegex(nombreNuevo)}$`, $options: 'i' }, type: tipoNuevo, createdAt: { $gte: new Date(Date.now() - 10 * 60 * 1000) },
+    });
+    if (repetido) {
+      return res.status(409).json({ code: 'YA_CREADO', error: `“${nombreNuevo}” (${tipoNuevo}) ya se creó hace un momento. Buscalo en el catálogo antes de crearlo otra vez.` });
     }
 
     const uploaded = await Promise.all(files.map(f => uploadToCloudinary(f.buffer)));
@@ -247,14 +262,15 @@ router.post('/', requireRole('add'), upload.any(), async (req, res) => {
     });
 
     // 👯 Player ↔ Fan iguales: si ya existe la hermana (mismo nombre), comparten impresiones (en las dos direcciones)
-    const emparejados = await emparejarImpresiones(product, req.app.get('io'));
+    const emparejados = await intentar('emparejar impresiones', () => emparejarImpresiones(product, req.app.get('io')), { adoptaron: [], adoptado: null });
 
-    await History.create({
+    await crearHistorial({
+      productId: String(product._id),
       user: whoDidIt(req),
       action: 'creó producto',
       item: `${product.name} (${product.type})`,
       date: new Date(),
-      details: `imagen: ${imageSrc} | descuento: ${product.discountPrice}`
+      details: `📦 Stock inicial: ${resumenStock(product)} | imagen: ${imageSrc} | descuento: ${product.discountPrice}`
         + (emparejados.adoptado ? ' | 👯 Impresiones copiadas de su hermana Player/Fan' : '')
         + (emparejados.adoptaron.length ? ` | 👯 Impresiones activadas en: ${emparejados.adoptaron.map((p) => `${p.name} (${p.type})`).join(', ')}` : ''),
     });
@@ -289,7 +305,16 @@ router.post('/:id/lock', requireRole('edit'), async (req, res) => {
 
       // updateOne (no save) → un producto con datos viejos que no pasan validación igual se puede bloquear.
       // Llamarlo otra vez estando bloqueado por uno mismo renueva el candado (el editor lo hace cada pocos minutos).
-      await Product.updateOne({ _id: req.params.id }, { $set: { lockedBy: user, lockedAt: now } });
+      // 🔒 Solo si el candado sigue como se leyó: dos personas tocando "Editar" a la vez no entran las dos.
+      const tomado = await Product.updateOne(
+        { _id: req.params.id, lockedBy: product.lockedBy ?? null, lockedAt: product.lockedAt ?? null },
+        { $set: { lockedBy: user, lockedAt: now } }
+      );
+      if (!tomado.matchedCount) {
+          const otro = await Product.findById(req.params.id).select('lockedBy').lean();
+          if (!otro) return res.status(404).json({ error: "Producto no encontrado" });
+          if (!mismoDueno(otro.lockedBy, user)) return res.status(409).json({ error: "Bloqueado", lockedBy: otro.lockedBy || 'otro usuario' });
+      }
 
       const freshProduct = await Product.findById(req.params.id).lean();
       res.json({ success: true, lockedBy: user, product: freshProduct });
@@ -328,66 +353,48 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
       }
     }
 
-    let incomingTienda = req.body.tienda;
-    if (typeof incomingTienda === 'string') {
-      try { incomingTienda = JSON.parse(incomingTienda); } catch {}
+    let diferencias = leerDiferencias(req.body);
+    if (!diferencias) {
+      // 🚫 Página vieja (sin inventarioBase): mandaba totales y pisaba lo que otros habían movido. Ya no se aceptan.
+      const pisa = UBICACIONES.some(([campo]) => {
+        const enviado = leerObjeto(req.body[campo]);
+        return enviado && Object.entries(sanitizeInv(enviado)).some(([t, n]) => n !== (Number(prev[campo]?.[t]) || 0));
+      });
+      if (pisa) return res.status(409).json({ code: 'VERSION_VIEJA', error: 'No se guardó: esta página está desactualizada. Cerrala, volvé a abrirla y hacé el cambio de nuevo.' });
+      diferencias = [];
     }
-    const diferencias = leerDiferencias(req.body); // null = frontend viejo (manda solo los totales)
-    const nextTienda = diferencias ? conDiferencias(prev.tienda, diferencias, 'tienda') : incomingTienda ? sanitizeInv(incomingTienda) : prev.tienda;
+    const pideVenta = req.body.isSale === true || req.body.isSale === 'true';
+    const restadas = diferencias.reduce((n, d) => n + Math.max(0, -d.delta), 0);
+    const esVenta = pideVenta && restadas > 0;
 
-    let incomingStock = req.body.stock;
-    if (typeof incomingStock === 'string') {
-      try { incomingStock = JSON.parse(incomingStock); } catch {}
-    }
-    const nextStock = diferencias ? conDiferencias(prev.stock, diferencias, 'stock') : incomingStock ? sanitizeInv(incomingStock) : prev.stock;
-
-    let incomingBodega = req.body.bodega;
-    if (typeof incomingBodega === 'string') {
-      try { incomingBodega = JSON.parse(incomingBodega); } catch {}
-    }
-    const nextBodega = diferencias ? conDiferencias(prev.bodega, diferencias, 'bodega') : incomingBodega ? sanitizeInv(incomingBodega) : prev.bodega;
-
+    // 🧮 Conteo / ajuste a mano: si esa talla cambió mientras se editaba, no se adivina (dos personas contando lo mismo
+    // rebajarían dos veces). Se avisa y se vuelve a entrar. Las ventas sí siguen: restan sobre lo que haya.
+    const cambioMientras = (p) => {
+      if (esVenta) return null;
+      const hay = (d) => Number(p?.[d.campo]?.[d.talla]) || 0;
+      const d = diferencias.find((x) => hay(x) !== x.antes);
+      return d ? { code: 'CAMBIO_STOCK', error: `No se guardó: mientras editabas, ${d.etiqueta} talla ${d.talla} pasó de ${d.antes} a ${hay(d)}. Cancelá la edición, volvé a entrar y revisá la cantidad.` } : null;
+    };
     // 🚫 Ya no alcanza (otro la vendió antes): se avisa antes de subir fotos o tocar nada
     const noAlcanza = (p) => {
-      const d = (diferencias || []).find((x) => x.delta < 0 && (Number(p?.[x.campo]?.[x.talla]) || 0) + x.delta < 0);
+      const d = diferencias.find((x) => x.delta < 0 && (Number(p?.[x.campo]?.[x.talla]) || 0) + x.delta < 0);
       if (!d) return null;
       const hay = Number(p?.[d.campo]?.[d.talla]) || 0;
       return { code: 'SIN_STOCK', error: `No se guardó: en ${d.etiqueta} talla ${d.talla} ${hay === 1 ? 'queda 1' : `quedan ${hay}`} y estás rebajando ${-d.delta}. Cancelá la edición y volvé a entrar.` };
     };
-    const edicionId = diferencias ? String(req.body.edicionId || '').slice(0, 60) : '';
+    const edicionId = String(req.body.edicionId || '').slice(0, 60);
     const YA_GUARDADA = { code: 'YA_GUARDADA', error: 'Ese cambio ya se había guardado. Cancelá la edición y volvé a entrar para ver cómo quedó.' };
     if (edicionId && await Product.exists({ _id: prev._id, edicionesAplicadas: edicionId })) return res.status(409).json(YA_GUARDADA);
-    const falta = noAlcanza(prev);
+    const falta = cambioMientras(prev) || noAlcanza(prev);
     if (falta) return res.status(409).json(falta);
 
-    let restadas = 0;
-    
-    for (const size of new Set([...Object.keys(prev.tienda || {}), ...Object.keys(nextTienda || {})])) {
-      const before = Number(prev.tienda?.[size] ?? 0);
-      const after  = Number(nextTienda?.[size] ?? 0);
-      if (before > after) restadas += (before - after);
-    }
-    
-    for (const size of new Set([...Object.keys(prev.stock || {}), ...Object.keys(nextStock || {})])) {
-      const before = Number(prev.stock?.[size] ?? 0);
-      const after  = Number(nextStock?.[size] ?? 0);
-      if (before > after) restadas += (before - after);
-    }
-    
-    for (const size of new Set([...Object.keys(prev.bodega || {}), ...Object.keys(nextBodega || {})])) {
-      const before = Number(prev.bodega?.[size] ?? 0);
-      const after  = Number(nextBodega?.[size] ?? 0);
-      if (before > after) restadas += (before - after);
-    }
-
     // 🏬 El usuario Tienda (Jairo) no registra ventas desde el editor: solo "Solo actualizar" (las ventas van por el POS)
-    const pideVenta = req.body.isSale === true || req.body.isSale === 'true';
     if (pideVenta && restadas > 0 && !req.user?.isSuperUser && esUsuarioTienda(req.user?.name)) {
       return res.status(403).json({ code: 'TIENDA_SIN_VENTA', error: 'El usuario Tienda no registra ventas aquí: usá “Solo actualizar” (con la justificación).' });
     }
     // 📝 "Solo actualizar" que rebaja stock: la justificación es obligatoria y queda en el historial (dic-2026, pedido del dueño)
     const justificacion = String(req.body.justificacion || '').replace(/\s+/g, ' ').trim().slice(0, 300);
-    if (!pideVenta && restadas > 0 && diferencias && !justificacion) {
+    if (!pideVenta && restadas > 0 && !justificacion) {
       return res.status(400).json({ code: 'FALTA_JUSTIFICACION', error: 'Escribí la justificación del cambio (por qué se rebaja el stock).' });
     }
 
@@ -398,9 +405,6 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
       discountPrice: Number.isFinite(Number(req.body.discountPrice))
         ? Math.trunc(Number(req.body.discountPrice))
         : prev.discountPrice,
-      tienda: nextTienda, 
-      stock: nextStock,
-      bodega: nextBodega,
       lockedBy: null,
       lockedAt: null
     };
@@ -413,16 +417,8 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
       update.isNumerable = req.body.isNumerable === 'true' || req.body.isNumerable === true;
     }
     // ✍️ Cambios a mano en las impresiones: solo lo que se tocó en el editor (se copia luego al hermano Player/Fan)
-    // ⚠️ Frontend viejo (manda purchasedDorsal, sin purchasedDorsals ni dorsalOptionsBase): él mismo ya rebajó la impresión vendida en dorsalOptions,
-    // así que aquí no se rebaja otra vez ni se copian cambios manuales (evita rebajar doble mientras conviven versiones).
-    const frontViejo = req.body.dorsalOptionsBase === undefined && req.body.purchasedDorsals === undefined;
-    let cambiosDorsal = null;
-    if (req.body.dorsalOptions !== undefined) {
-      const enviadas = await processDorsalOptions(req.body.dorsalOptions);
-      const r = cambiosManuales(enviadas, req.body.dorsalOptionsBase, prev.dorsalOptions || []);
-      update.dorsalOptions = r.opciones;
-      cambiosDorsal = frontViejo ? null : r.cambios;
-    }
+    const conBaseDorsal = req.body.dorsalOptionsBase !== undefined;
+    const enviadas = req.body.dorsalOptions !== undefined ? await processDorsalOptions(req.body.dorsalOptions) : null;
     if (req.body.teamFont !== undefined) {
       update.teamFont = req.body.teamFont;
     }
@@ -456,41 +452,37 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
     }
 
     const nombreCliente = (req.body.customerName || "").trim();
-    const esVenta = Boolean(req.body.isSale === true || req.body.isSale === 'true') && restadas > 0;
     const huboRebajaStock = restadas > 0;
 
     // 👕 1. IMPRESIONES: una por cada camiseta rebajada que lleva dorsal (ver utils/dorsales.js).
     // Se rebajan aquí (en este producto) y luego en su hermano Player/Fan. El frontend ya no las rebaja.
     const impresiones = huboRebajaStock ? leerImpresiones(req.body).slice(0, restadas) : [];
-    let descontadosAqui = [];
-    if (impresiones.length && frontViejo && Array.isArray(update.dorsalOptions)) {
-      // Ya viene rebajada: solo anotamos lo que bajó de verdad (para devolverlo al anular)
-      for (const imp of impresiones) {
-        const antes = (prev.dorsalOptions || []).find((o) => esMismaImpresion(o, imp));
-        const ahora = update.dorsalOptions.find((o) => esMismaImpresion(o, imp));
-        if (antes && ahora && Number(antes.quantity) > Number(ahora.quantity)) {
-          descontadosAqui.push({ name: ahora.name, number: ahora.number, qty: 1 });
-        }
-      }
-    } else if (impresiones.length) {
-      const base = Array.isArray(update.dorsalOptions)
-        ? update.dorsalOptions
-        : (prev.dorsalOptions || []).map((o) => ({ ...o }));
-      update.dorsalOptions = base.map((o) => ({ ...o }));
-      descontadosAqui = rebajarEnOpciones(update.dorsalOptions, impresiones);
-    }
+    // Se arma sobre las impresiones que haya en ese instante (en el editor o subiendo fotos pudo venderse alguna)
+    const armarDorsales = (actuales) => {
+      const lista = (actuales || []).map((o) => ({ ...o }));
+      const r = enviadas ? cambiosManuales(enviadas, req.body.dorsalOptionsBase, lista) : null;
+      const opciones = (r ? r.opciones : lista).map((o) => ({ ...o }));
+      const descontadosAqui = impresiones.length ? rebajarEnOpciones(opciones, impresiones) : [];
+      return { opciones, descontadosAqui, tocar: Boolean(r) || descontadosAqui.length > 0, cambiosDorsal: r && conBaseDorsal ? r.cambios : null };
+    };
     const selectedDorsalText = impresiones.length
       ? ` | 👕 Dorsal Impreso: ${impresiones.map((d) => `${d.name.toUpperCase()} #${d.number}`).join(', ')}`
       : '';
 
-    // Ahora sí guardamos el producto principal ya con su dorsal rebajado
-    const filtro = { _id: req.params.id };
-    const operacion = { $set: update };
-    if (diferencias) {
-      // 👈 Atómico: suma/resta sobre lo que haya en ese instante y solo si alcanza
-      delete update.tienda;
-      delete update.stock;
-      delete update.bodega;
+    // Ahora sí guardamos el producto principal ya con su dorsal rebajado.
+    // 👈 Atómico: suma/resta sobre lo que haya en ese instante, solo si alcanza y si nadie lo tocó desde que se leyó (updatedAt)
+    let updated = null;
+    let dorsales = null;
+    for (let i = 0; i < 40 && !updated; i++) {
+      const ahora = await Product.findById(req.params.id).select('+edicionesAplicadas').lean();
+      if (!ahora) return res.status(404).json({ error: 'Producto no encontrado' });
+      if (edicionId && ahora.edicionesAplicadas?.includes(edicionId)) return res.status(409).json(YA_GUARDADA);
+      const problema = cambioMientras(ahora) || noAlcanza(ahora);
+      if (problema) return res.status(409).json(problema);
+
+      dorsales = armarDorsales(ahora.dorsalOptions);
+      const filtro = { _id: req.params.id, updatedAt: ahora.updatedAt ?? null };
+      const operacion = { $set: { ...update, ...(dorsales.tocar ? { dorsalOptions: dorsales.opciones } : {}) } };
       for (const { campo, talla, delta } of diferencias) {
         operacion.$inc = { ...operacion.$inc, [`${campo}.${talla}`]: delta };
         if (delta < 0) filtro[`${campo}.${talla}`] = { $gte: -delta };
@@ -499,31 +491,29 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
         filtro.edicionesAplicadas = { $ne: edicionId };
         operacion.$push = { edicionesAplicadas: { $each: [edicionId], $slice: -20 } };
       }
+      updated = await Product.findOneAndUpdate(filtro, operacion, { new: true, runValidators: true });
+      if (!updated) await new Promise((r) => setTimeout(r, 5 + Math.random() * 40));
     }
-    const updated = await Product.findOneAndUpdate(filtro, operacion, { new: true, runValidators: true });
-    if (!updated) {
-      const ahora = await Product.findById(req.params.id).lean();
-      if (!ahora) return res.status(404).json({ error: 'Producto no encontrado' });
-      return res.status(409).json(noAlcanza(ahora) || YA_GUARDADA);
-    }
+    if (!updated) return res.status(409).json({ code: 'OCUPADO', error: 'No se guardó: esa camiseta está cambiando mucho en este momento. Probá de nuevo.' });
+    const { cambiosDorsal, descontadosAqui } = dorsales;
 
     if (esVenta) {
-      updated.popularCountHistory.push({ date: new Date().toISOString(), quantity: restadas });
       const now = new Date();
-      const totalMonth = (updated.popularCountHistory || [])
+      const movimiento = { date: now.toISOString(), quantity: restadas };
+      const totalMonth = [...(updated.popularCountHistory || []), movimiento]
         .filter(entry => {
           const d = new Date(entry.date);
           return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-        }).reduce((sum, e) => sum + e.quantity, 0);
+        }).reduce((sum, e) => sum + (Number(e.quantity) || 0), 0);
       updated.isPopular = totalMonth >= 10;
-      await updated.save();
+      await intentar('contar populares', () => Product.updateOne({ _id: updated._id }, { $push: { popularCountHistory: movimiento }, $set: { isPopular: updated.isPopular } }));
     }
 
     const io = req.app.get('io');
 
     // ✍️ Copiar al hermano Player <-> Fan lo cambiado a mano (antes de rebajar la venta, para que cuadren igual)
     const sincronizados = (updated.isNumerable && cambiosDorsal)
-      ? await sincronizarManualEnHermanos(updated, cambiosDorsal, io)
+      ? await intentar('copiar impresiones a la hermana', () => sincronizarManualEnHermanos(updated, cambiosDorsal, io), [])
       : [];
     const sincronizadosText = sincronizados.length
       ? ` | 🔁 Impresiones copiadas a: ${sincronizados.map((p) => `${p.name} (${p.type})`).join(', ')}`
@@ -532,11 +522,11 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
     // 👕 2. Rebajar las mismas impresiones en el hermano Player <-> Fan (mismo nombre) y emitir en vivo
     const descontados = [
       ...descontadosAqui.map((d) => ({ productId: String(updated._id), ...d })),
-      ...(await rebajarEnHermanos(updated, impresiones, io)),
+      ...(await intentar('rebajar la impresión en la hermana', () => rebajarEnHermanos(updated, impresiones, io), [])),
     ];
 
     // 👯 Si el hermano Player/Fan no era numerable (o no tenía impresiones), adopta las de este
-    const emparejados = await emparejarImpresiones(updated, io, { soloDar: true });
+    const emparejados = await intentar('emparejar impresiones', () => emparejarImpresiones(updated, io, { soloDar: true }), { adoptaron: [], adoptado: null });
     const emparejadosText = emparejados.adoptaron.length
       ? ` | 👯 Impresiones activadas en: ${emparejados.adoptaron.map((p) => `${p.name} (${p.type})`).join(', ')}`
       : '';
@@ -554,9 +544,7 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
       if (removed.length && quedanFotos) destroyIfUnused(removed, { excludeProductId: prev._id }).catch(() => {});
     }
     // 📜 Con diferencias, el "antes" del historial es el real (lo que había justo al guardar)
-    const prevReal = diferencias
-      ? { ...prev, ...Object.fromEntries(UBICACIONES.map(([campo]) => [campo, conDiferencias(updatedObj[campo], diferencias, campo, -1)])) }
-      : prev;
+    const prevReal = { ...prev, ...Object.fromEntries(UBICACIONES.map(([campo]) => [campo, conDiferencias(updatedObj[campo], diferencias, campo, -1)])) };
     const changes = diffProduct(prevReal, updatedObj);
     // ✍️ Impresiones cambiadas a mano (antes no quedaban en el historial)
     if (cambiosDorsal && updated.isNumerable) {
@@ -572,10 +560,8 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
 
     let detalleText = '';
     
-    if (esVenta && diferencias) {
+    if (esVenta) {
       detalleText = `[ID:${prev._id}] | ${diferencias.map((d) => `${d.etiqueta} [${d.talla}]: ${prevReal[d.campo][d.talla]} -> ${Number(updatedObj[d.campo]?.[d.talla]) || 0}`).join(' | ')}`;
-    } else if (esVenta && req.body.details) {
-      detalleText = req.body.details.replace(/👤 Cliente:\s*[^|]+\|\s*/gi, "").trim();
     } else if (changes.length) {
       detalleText = changes.join(' | ');
     }
@@ -593,7 +579,7 @@ router.put('/:id', requireRole('edit'), async (req, res) => {
       detalleText += selectedDorsalText + sincronizadosText + emparejadosText;
       if (!esVenta && justificacion) detalleText += ` | 📝 Justificación: ${justificacion}`;
 
-      historyDoc = await History.create({
+      historyDoc = await crearHistorial({
         user: user,
         action: accionTexto,
         item: `${updated.name} (${updated.type})`,
@@ -666,14 +652,15 @@ router.delete('/:id', requireRole('delete'), async (req, res) => {
     const imageIds = [...productImageIds(product.toObject())];
     await product.deleteOne();
     // 🧹 Fotos + imágenes de dorsales (solo las que ningún otro producto/factura use)
-    await destroyIfUnused(imageIds, { excludeProductId: product._id });
+    await intentar('borrar fotos', () => destroyIfUnused(imageIds, { excludeProductId: product._id }));
 
-    await History.create({
+    await crearHistorial({
+      productId: String(product._id),
       user: whoDidIt(req),
       action: 'eliminó producto',
       item: `${product.name} (${product.type})`,
       date: new Date(),
-      details: `imagenes borradas: ${(product.images || []).length}`,
+      details: `📦 Tenía: ${resumenStock(product)} | imagenes borradas: ${(product.images || []).length}`,
     });
 
     res.json({ message: 'Producto eliminado' });
@@ -736,7 +723,7 @@ router.get('/', async (req, res) => {
     // ⚡ Sin popularCountHistory (dic-2026): es una fila por cada venta, era ~75% del peso del catálogo y la página no lo usa
     //    (el backend lo sigue guardando y usando para "Populares").
     const projection = 'name price discountPrice type imageSrc images tienda stock bodega createdAt isPopular hidden isMundial2026 isTemporada2627 isNumerable teamFont dorsalOptions lockedBy';
-    const sortOptions = sortParam === 'desc' ? { _id: -1 } : { name: 1 };
+    const sortOptions = sortParam === 'desc' ? { _id: -1 } : { name: 1, _id: 1 }; // 👈 desempate: Player y Fan se llaman igual y al paginar una podía salir repetida y la otra perderse
 
     const consultar = () => Promise.all([
       Product.find(find).select(projection).sort(sortOptions).skip((page - 1) * limit).limit(limit).lean(),

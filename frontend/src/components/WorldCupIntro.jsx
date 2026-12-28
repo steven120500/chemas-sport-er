@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import SantaHat from './SantaHat';
 
-// 🎄 INTRO NAVIDEÑA "GOL NAVIDEÑO" (motion graphics con framer-motion)
-// Estilos en index.css (sección "INTRO NAVIDEÑA", clases xi-*).
+// ⚽ INTRO "GOL" en blanco y negro (motion graphics con framer-motion)
+// Estilos en index.css (sección "INTRO", clases xi-*).
 // Se muestra una vez por sesión (sessionStorage.chemasport_intro_shown).
 
 const SESSION_KEY = 'chemasport_intro_shown';
@@ -13,15 +12,14 @@ const T = {
   kick: 1500,   // remate: el balón sale hacia la cámara
   logo: 1950,   // explosión + aparece CHEMA SPORT
   er: 2600,     // badge ER
-  greet: 2850,  // Feliz Navidad
-  exit: 4300,   // empieza la salida
+  exit: 3700,   // empieza la salida
 };
 const EXIT_MS = 600;
 const TOTAL_MS = T.exit + EXIT_MS;
 
-const COLORS = ['#dc2626', '#16a34a', '#F5C400', '#ffffff'];
+const COLORS = ['#ffffff', '#d4d4d8', '#a1a1aa', '#ffffff'];
 
-// Random determinístico para que la nieve no "salte" entre renders
+// Random determinístico para que la explosión no "salte" entre renders
 const seeded = (seed) => {
   let s = seed;
   return () => {
@@ -72,99 +70,6 @@ function Star({ color }) {
     <svg viewBox="0 0 24 24" width="100%" height="100%" aria-hidden="true">
       <path d="M12 0 L14.5 9.5 L24 12 L14.5 14.5 L12 24 L9.5 14.5 L0 12 L9.5 9.5 Z" fill={color} />
     </svg>
-  );
-}
-
-/* ---------- Guirnalda de luces ---------- */
-function Garland() {
-  const SWAGS = 4;
-  const BULBS_PER_SWAG = 6;
-  const SAG = 46; // px de caída de cada curva
-
-  const wire = Array.from({ length: SWAGS }, (_, s) => {
-    const x0 = (s / SWAGS) * 1000;
-    const x1 = ((s + 1) / SWAGS) * 1000;
-    return `M${x0},4 Q${(x0 + x1) / 2},${SAG * 2 - 4} ${x1},4`;
-  }).join(' ');
-
-  const bulbs = [];
-  for (let s = 0; s < SWAGS; s++) {
-    for (let b = 1; b < BULBS_PER_SWAG; b++) {
-      const f = b / BULBS_PER_SWAG;
-      // curva cuadrática: y = 4 + 2*(SAG*2-8)*f*(1-f)
-      const y = 4 + 2 * (SAG * 2 - 8) * f * (1 - f);
-      bulbs.push({ left: ((s + f) / SWAGS) * 100, top: y, color: COLORS[(s * BULBS_PER_SWAG + b) % 4], i: bulbs.length });
-    }
-  }
-
-  return (
-    <motion.div
-      className="xi-garland"
-      initial={{ y: -110 }}
-      animate={{ y: 0 }}
-      transition={{ type: 'spring', stiffness: 90, damping: 12, delay: 0.1 }}
-      aria-hidden="true"
-    >
-      <svg viewBox="0 0 1000 100" preserveAspectRatio="none" className="xi-garland-wire">
-        <path d={wire} fill="none" stroke="#1f2937" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
-      </svg>
-      {bulbs.map((b) => (
-        <span
-          key={b.i}
-          className="xi-bulb"
-          style={{ left: `${b.left}%`, top: `${b.top}px`, '--bulb': b.color, animationDelay: `${(b.i % 5) * 0.28}s` }}
-        />
-      ))}
-    </motion.div>
-  );
-}
-
-/* ---------- Nieve en 3 capas (parallax) ---------- */
-function Snow() {
-  const flakes = useMemo(() => {
-    const rnd = seeded(7);
-    const layers = [
-      { count: 26, size: [2, 3], dur: [9, 13], blur: 1, opacity: 0.45 },
-      { count: 18, size: [3, 5], dur: [6, 9], blur: 0, opacity: 0.75 },
-      { count: 8, size: [6, 9], dur: [4, 6], blur: 2, opacity: 0.9 },
-    ];
-    return layers.flatMap((l, li) =>
-      Array.from({ length: l.count }, (_, i) => {
-        const size = l.size[0] + rnd() * (l.size[1] - l.size[0]);
-        const dur = l.dur[0] + rnd() * (l.dur[1] - l.dur[0]);
-        return {
-          key: `${li}-${i}`,
-          left: rnd() * 100,
-          size,
-          dur,
-          delay: -rnd() * dur, // negativo: ya está nevando al abrir
-          drift: (rnd() - 0.5) * 80,
-          blur: l.blur,
-          opacity: l.opacity,
-        };
-      })
-    );
-  }, []);
-
-  return (
-    <div className="xi-snow" aria-hidden="true">
-      {flakes.map((f) => (
-        <span
-          key={f.key}
-          className="xi-flake"
-          style={{
-            left: `${f.left}%`,
-            width: f.size,
-            height: f.size,
-            opacity: f.opacity,
-            filter: f.blur ? `blur(${f.blur}px)` : undefined,
-            animationDuration: `${f.dur}s`,
-            animationDelay: `${f.delay}s`,
-            '--drift': `${f.drift}px`,
-          }}
-        />
-      ))}
-    </div>
   );
 }
 
@@ -241,7 +146,7 @@ const IntroLoader = ({ onFinished }) => {
       return true;
     }
   });
-  const [phase, setPhase] = useState(0); // 0 caída · 1 remate · 2 logo · 3 ER · 4 saludo · 5 salida
+  const [phase, setPhase] = useState(0); // 0 caída · 1 remate · 2 logo · 3 ER · 4 salida
 
   // Guardamos onFinished en un ref: App lo pasa inline y no queremos reiniciar los timers en cada render
   const onFinishedRef = useRef(onFinished);
@@ -272,8 +177,7 @@ const IntroLoader = ({ onFinished }) => {
       setTimeout(() => setPhase(1), T.kick),
       setTimeout(() => setPhase(2), T.logo),
       setTimeout(() => setPhase(3), T.er),
-      setTimeout(() => setPhase(4), T.greet),
-      setTimeout(() => setPhase(5), T.exit),
+      setTimeout(() => setPhase(4), T.exit),
       setTimeout(finish, TOTAL_MS + 100), // respaldo por si no dispara onAnimationComplete
     ];
 
@@ -286,25 +190,23 @@ const IntroLoader = ({ onFinished }) => {
 
   if (!visible || reduceMotion) return null;
 
-  const skip = () => setPhase(5);
+  const skip = () => setPhase(4);
 
   return (
     <motion.div
       className="xi-root"
       role="dialog"
-      aria-label="ChemaSport ER te desea feliz Navidad"
+      aria-label="ChemaSport ER"
       initial={{ opacity: 0 }}
-      animate={phase === 5 ? { opacity: 0, scale: 1.04, filter: 'blur(6px)' } : { opacity: 1, scale: 1, filter: 'blur(0px)' }}
-      transition={{ duration: phase === 5 ? EXIT_MS / 1000 : 0.4, ease: 'easeInOut' }}
+      animate={phase === 4 ? { opacity: 0, scale: 1.04, filter: 'blur(6px)' } : { opacity: 1, scale: 1, filter: 'blur(0px)' }}
+      transition={{ duration: phase === 4 ? EXIT_MS / 1000 : 0.4, ease: 'easeInOut' }}
       onAnimationComplete={() => {
-        if (phase === 5) finish();
+        if (phase === 4) finish();
       }}
     >
       <div className="xi-bg" aria-hidden="true" />
-      <Snow />
-      <Garland />
 
-      {/* Halo dorado detrás del logo */}
+      {/* Halo blanco detrás del logo */}
       <motion.div
         className="xi-halo"
         aria-hidden="true"
@@ -314,7 +216,7 @@ const IntroLoader = ({ onFinished }) => {
       />
 
       <div className="xi-stage">
-        {/* ⚽ BALÓN CON GORRO: cae, rebota y sale disparado */}
+        {/* ⚽ BALÓN: cae, rebota y sale disparado */}
         {phase < 2 && (
           <>
             <motion.span
@@ -365,15 +267,6 @@ const IntroLoader = ({ onFinished }) => {
                 <SoccerBall />
               </motion.div>
 
-              {/* Gorro de Santa: sale volando con el remate */}
-              <motion.div
-                className="xi-hat"
-                initial={{ rotate: -14 }}
-                animate={phase === 1 ? { x: 160, y: -320, rotate: 260, opacity: 0 } : { x: 0, y: 0, rotate: -14 }}
-                transition={phase === 1 ? { duration: 0.8, ease: 'easeOut' } : { duration: 0 }}
-              >
-                <SantaHat className="xi-hat-svg" />
-              </motion.div>
             </motion.div>
           </>
         )}
@@ -395,7 +288,7 @@ const IntroLoader = ({ onFinished }) => {
         {/* 🔤 LOGO */}
         {phase >= 2 && (
           <div className="xi-logo">
-            <Word text="CHEMA" className="xi-word--red" />
+            <Word text="CHEMA" />
             <Word text="SPORT" />
             <span className="sr-only">ChemaSport ER</span>
 
@@ -410,16 +303,6 @@ const IntroLoader = ({ onFinished }) => {
               </motion.span>
             )}
 
-            {phase >= 4 && (
-              <motion.p
-                className="xi-greet"
-                initial={{ opacity: 0, letterSpacing: '0.9em', y: 10 }}
-                animate={{ opacity: 1, letterSpacing: '0.32em', y: 0 }}
-                transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-              >
-                ✦ Feliz Navidad ✦
-              </motion.p>
-            )}
           </div>
         )}
       </div>

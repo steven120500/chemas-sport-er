@@ -213,7 +213,7 @@ export default function CheckoutPage({ products = [] }) {
   const diasMsj = diasMensajero();
   const diaElegido = diasMsj.find((d) => d.ymd === diaEntrega) || diasMsj[0];
   const esDomicilio = entrega === "mensajero" || entrega === "correos";
-  // 🎄 Si el pedido cae en vacaciones: "se alista el lunes 4 de enero, cuando volvemos a trabajar"
+  // 📅 Si el pedido cae en vacaciones: "se alista el lunes 4 de enero, cuando volvemos a trabajar"
   const avisoVac = entrega ? avisoVacaciones(entrega, new Date(), entrega === "mensajero" ? diaElegido?.ymd : "") : "";
   const envio = entrega === "mensajero" ? COSTO_MENSAJERO : entrega === "correos" ? COSTO_ENVIO_CORREOS : 0;
   const cantonesDe = UBICACIONES.find((p) => p.n === form.provincia)?.c || [];
@@ -601,10 +601,10 @@ export default function CheckoutPage({ products = [] }) {
                   )}
                 </AnimatePresence>
 
-                {/* 🎄 Aviso de vacaciones (cualquier entrega) */}
+                {/* 📅 Aviso de vacaciones (cualquier entrega) */}
                 {avisoVac && (
                   <div className="co-vacaciones" role="status">
-                    <span aria-hidden="true">🎄</span>
+                    <span aria-hidden="true">📅</span>
                     <p>{avisoVac}</p>
                   </div>
                 )}

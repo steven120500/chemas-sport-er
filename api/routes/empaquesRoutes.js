@@ -8,13 +8,15 @@ import Empaque, { normCliente } from '../models/Empaque.js';
 import History from '../models/History.js';
 import Product from '../models/Product.js';
 import { emitProductUpdate } from '../utils/realtime.js';
+import { cambiarProducto } from '../utils/stockAtomico.js';
+import { crearHistorial } from '../utils/historialSeguro.js';
 import EmpaqueGuiaPdf from '../models/EmpaqueGuiaPdf.js';
 import EmpaqueConfig, { cierreAntes, corteDeDia, empacadoresEmpaque, horaValida, leerConfigEmpaque, ymdCR } from '../models/EmpaqueConfig.js';
 import { ADMIN_ROOM } from '../utils/realtime.js';
 import { requireAuth, requireSuper } from '../middleware/auth.js';
 import { alistadoEmpaqueAOrden } from '../utils/empaqueWeb.js';
 import { asignarGuia, guiaAsignadaA, soltarGuia } from '../utils/guiaAsignada.js';
-import { esMismaImpresion, rebajarEnOpciones, rebajarEnHermanos } from '../utils/dorsales.js';
+import { esMismaImpresion, rebajarEnOpciones, rebajarEnHermanos, devolverImpresiones } from '../utils/dorsales.js';
 import {
   itemsDeVenta, siguienteEmpacador, aceptaVentas, entregarMayoristasListos, hayQueSacar, porSacar, empaqueVacio, agregarVentasAEmpaque, conResumen, datosEmpaque, emitirEmpaque, emitirEmpaqueEliminado,
 } from '../utils/empaques.js';
@@ -558,21 +560,22 @@ router.post('/:id/cambiar-camiseta', async (req, res) => {
     // 👕 Rebajar la impresión aquí y en la hermana (Player ↔ Fan); si justo se acabó, se devuelve la camiseta
     let descontados = [];
     if (impresion) {
-      const opciones = (prod.dorsalOptions || []).map((o) => (o.toObject ? o.toObject() : { ...o }));
-      const aqui = rebajarEnOpciones(opciones, [impresion]);
+      const hecho = await cambiarProducto(prod._id, (doc) => {
+        const opciones = (doc.dorsalOptions || []).map((o) => ({ ...o }));
+        const bajadas = rebajarEnOpciones(opciones, [impresion]);
+        return bajadas.length ? { vigilar: ['dorsalOptions'], set: { dorsalOptions: opciones }, bajadas } : null;
+      });
+      const aqui = hecho?.bajadas || [];
       if (!aqui.length) {
         await Product.updateOne({ _id: prod._id }, { $inc: { [ruta]: 1 } });
         return res.status(409).json({ error: `Ya no quedan impresiones de ${impresion.name.toUpperCase()} #${impresion.number}.` });
       }
-      prod.dorsalOptions = opciones;
-      prod.markModified('dorsalOptions');
-      await prod.save();
       descontados = [...aqui.map((h) => ({ productId: String(prod._id), ...h })), ...(await rebajarEnHermanos(prod, [impresion], io))];
     }
     const textoDorsal = impresion ? ` | 👕 Dorsal Impreso: ${impresion.name.toUpperCase()} #${impresion.number}` : '';
 
     const vieja = `${it.camiseta}${it.talla ? ` (${it.talla})` : ''}${it.ubicacion ? ` · ${it.ubicacion}` : ''}`;
-    const log = await History.create({
+    const log = await crearHistorial({
       user: req.user.name,
       action: 'ajustó stock',
       item: `${prod.name} (${prod.type})`,
@@ -583,7 +586,8 @@ router.post('/:id/cambiar-camiseta', async (req, res) => {
         ? { name: impresion.name.toUpperCase(), number: impresion.number, teamFont: prod.teamFont, impresiones: [impresion], descontados }
         : undefined,
     });
-    emitProductUpdate(io, prod.toObject());
+    if (!log) throw new Error('No se pudo guardar el historial del cambio');
+    emitProductUpdate(io, (await Product.findById(prod._id))?.toObject());
 
     // 📦 La fila nueva toma el lugar de la vieja
     const [fila] = itemsDeVenta(log.toObject(), prod);
@@ -595,6 +599,17 @@ router.post('/:id/cambiar-camiseta', async (req, res) => {
     e.items.splice(idx, 1, nueva);
     e.cambioAt = new Date();
     evento(e, `🔁 Cambió ${vieja} (no se encontró) por ${prod.name} (${talla})${impresion ? ` 👕 ${impresion.name.toUpperCase()} #${impresion.number}` : ''} · ${ubicacion}`, req.user.name);
+    try {
+      await e.save();
+    } catch (err) {
+      // ↩️ Otro tocó el empaque en ese instante: se deshace la rebaja (si no, al reintentar se rebajaba dos veces)
+      await Product.updateOne({ _id: prod._id }, { $inc: { [ruta]: 1 } });
+      if (descontados.length) await devolverImpresiones({ dorsalRefundData: { descontados } }, prod, io);
+      await History.deleteOne({ _id: log._id });
+      emitProductUpdate(io, (await Product.findById(prod._id))?.toObject());
+      if (err?.name === 'VersionError') return res.status(409).json({ error: 'Alguien cambió ese empaque en este momento. Probá de nuevo.' });
+      throw err;
+    }
     await guardarYResponder(req, res, e);
   } catch (err) {
     enviarError(res, err, 'Error al cambiar la camiseta');

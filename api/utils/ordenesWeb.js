@@ -146,7 +146,8 @@ export async function rebajarStockOrden(ordenId, io) {
   );
   if (!orden) return null;
 
-  const movimientos = [];
+  // 👈 Si es un reintento, lo que ya se había rebajado no se rebaja otra vez
+  const movimientos = (orden.toObject().stock?.movimientos || []).map((m) => ({ ...m }));
   const faltantes = [];
   try {
     for (const [itemIndex, item] of orden.items.entries()) {
@@ -159,7 +160,9 @@ export async function rebajarStockOrden(ordenId, io) {
         ? Array.from({ length: item.cantidad }, () => ({ name: item.dorsal.name || '', number: item.dorsal.number || '' }))
         : [];
 
-      let pendiente = item.cantidad;
+      const yaRebajadas = movimientos.filter((m) => m.itemIndex === itemIndex).reduce((n, m) => n + (Number(m.cantidad) || 0), 0);
+      impresiones.splice(0, yaRebajadas);
+      let pendiente = item.cantidad - yaRebajadas;
       for (const ubi of ORDEN_UBICACIONES) {
         if (pendiente <= 0) break;
         const hay = parseInt(product?.[ubi.campo]?.[item.talla] ?? 0, 10) || 0;
@@ -187,6 +190,7 @@ export async function rebajarStockOrden(ordenId, io) {
           historyId: r.historyId || '', dorsalesDescontados: r.dorsalesDescontados || [],
         });
         pendiente -= rebajadas;
+        await OrdenWeb.updateOne({ _id: orden._id }, { 'stock.movimientos': movimientos }); // por si el servidor se reinicia a la mitad
       }
       if (pendiente > 0) faltantes.push(`${pendiente}x ${item.name} (talla ${item.talla}): no había stock suficiente al pagar`);
     }

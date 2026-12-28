@@ -258,6 +258,9 @@ export default function AddProductModal({ onAdd, onCancel, user }) {
 
       if (!res.ok) {
         const txt = await res.text().catch(() => "");
+        let aviso = "";
+        try { const j = JSON.parse(txt); if (j.code) aviso = j.error; } catch { /* no era JSON */ }
+        if (aviso) throw new Error(aviso); // ej. ya se creó hace un momento
         throw new Error(`Error al guardar producto (${res.status}). ${txt || ""}`.trim());
       }
 

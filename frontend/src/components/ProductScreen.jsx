@@ -441,10 +441,15 @@ export default function ProductScreen({
   }, [product?._id, product?.id, isEditing, user?.email]); 
 
   useEffect(() => {
-    const handleUnload = () => { if (isEditing) navigator.sendBeacon(`${API_BASE}/api/products/${product?._id || product?.id}/unlock`); };
-    window.addEventListener("beforeunload", handleUnload);
+    // 🔓 Al cerrar la pestaña se suelta el candado. (sendBeacon no manda la sesión: el servidor lo rechazaba y la camiseta
+    // quedaba bloqueada 10 min para los demás.) `pagehide` es el que sí avisa en iPhone.
+    const handleUnload = () => {
+      if (!isEditing) return;
+      fetch(`${API_BASE}/api/products/${encodeURIComponent(product?._id || product?.id)}/unlock`, { method: "POST", keepalive: true, headers: { "x-user": displayName } }).catch(() => {});
+    };
+    window.addEventListener("pagehide", handleUnload);
     return () => {
-      window.removeEventListener("beforeunload", handleUnload);
+      window.removeEventListener("pagehide", handleUnload);
       if (isEditing) unlockProduct(); 
     };
   }, [isEditing]);

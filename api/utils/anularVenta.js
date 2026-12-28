@@ -8,6 +8,7 @@ import { emitProductUpdate } from './realtime.js';
 import { devolverImpresiones } from './dorsales.js';
 import { marcarVentaAnulada } from './empaques.js';
 import { cambiarProducto } from './stockAtomico.js';
+import { crearHistorial } from './historialSeguro.js';
 
 const fallo = (status, error) => Object.assign(new Error(error), { status });
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -15,6 +16,8 @@ const palabras = (s) => norm(s).replace(/[^a-z0-9 ]/g, ' ').trim();
 
 /** Ubicación escrita en el historial → campo del producto ("Tienda #1"/"#2" son los nombres viejos de las bodegas) */
 const campoDe = (txt = '') => (/Bodega 2|Tienda #2/i.test(txt) ? 'bodega' : /Bodega 1|Tienda #1/i.test(txt) ? 'stock' : 'tienda');
+
+const LUGAR = { tienda: 'Tienda', stock: 'Bodega 1', bodega: 'Bodega 2' };
 
 /** Movimientos del texto: "Bodega 1 [M]: 3 -> 2 | Tienda[U]: 1 → 0" → [{ campo, talla, antes, despues }] */
 function movimientosDe(detalles) {
@@ -84,14 +87,18 @@ export async function anularVenta({ id, body = {}, user, io }) {
 
   let devueltas = 0;
   let producto = null;
+  let movido = [];
   try {
     if (encontrado && devolver.length) {
       await cambiarProducto(encontrado._id, (doc) => {
         const set = {};
+        movido = []; // puede correr varias veces
         for (const { campo, talla, n } of devolver) {
           set[campo] = set[campo] || { ...(doc[campo] || {}) };
           const clave = Object.keys(set[campo]).find((k) => k.trim().toUpperCase() === talla) || talla;
-          set[campo][clave] = (Number(set[campo][clave]) || 0) + n;
+          const antes = Number(set[campo][clave]) || 0;
+          set[campo][clave] = antes + n;
+          movido.push(`${LUGAR[campo]}[${clave}]: ${antes} → ${antes + n}`);
         }
         return { vigilar: Object.keys(set), set };
       });
@@ -101,6 +108,16 @@ export async function anularVenta({ id, body = {}, user, io }) {
     await History.collection.insertOne(mio).catch((e) => console.error('⚠️ [ANULAR] No se pudo reponer el registro:', id, e.message));
     throw err;
   }
+
+  // 📜 La venta se borra del historial, pero queda escrito quién la anuló y qué volvió ("ajustó": no comisiona ni se puede "devolver")
+  const cliente = (detalles.match(/Cliente:\s*([^|]+)/i)?.[1] || '').trim();
+  await crearHistorial({
+    user: user?.name || 'Sistema',
+    action: 'ajustó stock (anuló venta)',
+    item: log.item,
+    productId: encontrado ? String(encontrado._id) : undefined,
+    details: `${cliente ? `👤 Cliente: ${cliente} | ` : ''}${encontrado ? `[ID:${encontrado._id}] | ` : ''}${movido.length ? movido.join(' | ') : 'no se devolvió stock'} | ↩️ Se anuló lo de ${log.user}${log.date ? ` del ${new Date(log.date).toLocaleString('es-CR', { timeZone: 'America/Costa_Rica', dateStyle: 'short', timeStyle: 'short' })}` : ''}`,
+  });
 
   producto = encontrado ? await Product.findById(encontrado._id) : null;
   if (producto) {
