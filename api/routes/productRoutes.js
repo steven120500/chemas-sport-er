@@ -200,21 +200,6 @@ router.post('/', requireRole('add'), upload.any(), async (req, res) => {
       return res.status(400).json({ error: 'No se enviaron imágenes' });
     }
 
-    // 👯 Se cayó el internet al guardar y le dieron otra vez: sin esto quedaba el producto repetido (y el inventario doble)
-    const nombreNuevo = String(req.body.name || '').trim();
-    const tipoNuevo = String(req.body.type || '').trim();
-    const repetido = nombreNuevo && await Product.exists({
-      name: { $regex: `^${escapeRegex(nombreNuevo)}$`, $options: 'i' }, type: tipoNuevo, createdAt: { $gte: new Date(Date.now() - 10 * 60 * 1000) },
-    });
-    if (repetido) {
-      return res.status(409).json({ code: 'YA_CREADO', error: `“${nombreNuevo}” (${tipoNuevo}) ya se creó hace un momento. Buscalo en el catálogo antes de crearlo otra vez.` });
-    }
-
-    const uploaded = await Promise.all(files.map(f => uploadToCloudinary(f.buffer)));
-    const images = uploaded.map(u => ({ public_id: u.public_id, url: u.secure_url }));
-    const imageSrc = images[0]?.url || '';
-    const imageSrc2 = images[1]?.url || ''; 
-
     let tienda = {};
     try {
       if (typeof req.body.tienda === 'string') tienda = JSON.parse(req.body.tienda);
@@ -236,6 +221,24 @@ router.post('/', requireRole('add'), upload.any(), async (req, res) => {
       else if (typeof req.body.bodega === 'object') bodega = req.body.bodega;
     } catch { bodega = {}; }
     const cleanBodega = sanitizeInv(bodega);
+
+    // 👯 Se cayó el internet al guardar y le dieron otra vez: sin esto quedaba el producto repetido (y el inventario doble).
+    // Solo si es idéntico (precio y cantidades): la misma camiseta con y sin parches son dos productos con el mismo nombre.
+    const nombreNuevo = String(req.body.name || '').trim();
+    const tipoNuevo = String(req.body.type || '').trim();
+    const huella = (p) => JSON.stringify([Number(p.price) || 0, ...['tienda', 'stock', 'bodega'].map((c) => Object.entries(p[c] || {}).filter(([, q]) => Number(q) > 0).sort())]);
+    const recientes = nombreNuevo ? await Product.find({
+      name: { $regex: `^${escapeRegex(nombreNuevo)}$`, $options: 'i' }, type: tipoNuevo, createdAt: { $gte: new Date(Date.now() - 10 * 60 * 1000) },
+    }).select('price tienda stock bodega').lean() : [];
+    const esta = huella({ price: req.body.price, tienda: cleanTienda, stock: cleanStock, bodega: cleanBodega });
+    if (recientes.some((p) => huella(p) === esta)) {
+      return res.status(409).json({ code: 'YA_CREADO', error: `“${nombreNuevo}” (${tipoNuevo}) ya se creó hace un momento con las mismas cantidades. Buscalo en el catálogo; si es otra versión (ej. con parches), ponele algo distinto en el nombre.` });
+    }
+
+    const uploaded = await Promise.all(files.map(f => uploadToCloudinary(f.buffer)));
+    const images = uploaded.map(u => ({ public_id: u.public_id, url: u.secure_url }));
+    const imageSrc = images[0]?.url || '';
+    const imageSrc2 = images[1]?.url || ''; 
 
     const isNumerable = req.body.isNumerable === 'true' || req.body.isNumerable === true;
     const dorsalOptions = isNumerable ? await processDorsalOptions(req.body.dorsalOptions) : [];
